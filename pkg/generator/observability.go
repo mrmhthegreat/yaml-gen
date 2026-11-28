@@ -291,10 +291,6 @@ func (g *Generator) buildObservabilityContext() *ObservabilityContext {
 		rid.Header = "X-Request-ID"
 	}
 
-	helmet := obs.Helmet
-	if helmet.ContentSecurityPolicy == "" {
-	}
-
 	// ── health (paths shared with k8s probes + Docker HEALTHCHECK) ──
 	health := obs.Health
 	livePath := "/live"

@@ -21,12 +21,12 @@ import (
 // registered with cron.Register("name", fn). The cron manager resolves the
 // string at runtime — no compile-time wiring.
 type Cron struct {
-	Enabled        bool      `yaml:"enabled"`
-	Dynamic        bool      `yaml:"dynamic,omitempty"`
-	Timezone       string    `yaml:"timezone,omitempty"`
-	BuiltinJobs    []CronJob `yaml:"builtin_jobs,omitempty"`
-	Jobs           []CronJob `yaml:"jobs,omitempty"`
-	Controller     *CronController `yaml:"controller,omitempty"`
+	Enabled     bool            `yaml:"enabled"`
+	Dynamic     bool            `yaml:"dynamic,omitempty"`
+	Timezone    string          `yaml:"timezone,omitempty"`
+	BuiltinJobs []CronJob       `yaml:"builtin_jobs,omitempty"`
+	Jobs        []CronJob       `yaml:"jobs,omitempty"`
+	Controller  *CronController `yaml:"controller,omitempty"`
 }
 
 // CronJob — one scheduled job. Used for both builtin_jobs (auto-registered)
@@ -39,16 +39,16 @@ type CronJob struct {
 	Paused      bool   `yaml:"paused,omitempty"`
 	Description string `yaml:"description,omitempty"`
 	// Tags is a free-form list (use cases: route by category in UI).
-	Tags        []string `yaml:"tags,omitempty"`
+	Tags []string `yaml:"tags,omitempty"`
 }
 
 // CronController — REST API endpoints. Mounted at /api/cron by default.
 // Only emits when cron.dynamic = true (fixed mode is read-only from the
 // binary's point of view — the API would just reflect YAML state).
 type CronController struct {
-	Enabled      bool     `yaml:"enabled"`
-	BasePath     string   `yaml:"base_path,omitempty"`
-	Middleware   []string `yaml:"middleware,omitempty"`
+	Enabled    bool     `yaml:"enabled"`
+	BasePath   string   `yaml:"base_path,omitempty"`
+	Middleware []string `yaml:"middleware,omitempty"`
 }
 
 // Validate — cron requires cron jobs to have name + schedule + function.

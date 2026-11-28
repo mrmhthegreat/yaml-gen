@@ -751,8 +751,8 @@ func listOrder(sorts []SortColumn) string {
 	var b strings.Builder
 	b.WriteString("ORDER BY\n")
 	for _, c := range sorts {
-		b.WriteString(fmt.Sprintf("  CASE WHEN sqlc.arg('sort_by')::text = '%s' AND sqlc.arg('sort_dir')::text = 'asc'  THEN %s END ASC,\n", c.Name, c.Q))
-		b.WriteString(fmt.Sprintf("  CASE WHEN sqlc.arg('sort_by')::text = '%s' AND sqlc.arg('sort_dir')::text = 'desc' THEN %s END DESC,\n", c.Name, c.Q))
+		fmt.Fprintf(&b, "  CASE WHEN sqlc.arg('sort_by')::text = '%s' AND sqlc.arg('sort_dir')::text = 'asc'  THEN %s END ASC,\n", c.Name, c.Q)
+		fmt.Fprintf(&b, "  CASE WHEN sqlc.arg('sort_by')::text = '%s' AND sqlc.arg('sort_dir')::text = 'desc' THEN %s END DESC,\n", c.Name, c.Q)
 	}
 	b.WriteString("  id DESC\nLIMIT sqlc.narg('lim')::integer OFFSET sqlc.arg('off')::integer")
 	return b.String()
@@ -1268,20 +1268,6 @@ func (ctx *SQLModelContext) relationFK(relName string) string {
 		}
 	}
 	return ""
-}
-
-func intersectOrder(ordered, want []string) []string {
-	set := map[string]bool{}
-	for _, w := range want {
-		set[w] = true
-	}
-	out := []string{}
-	for _, o := range ordered {
-		if set[o] {
-			out = append(out, o)
-		}
-	}
-	return out
 }
 
 func relsKey(rels []ResponseRelation) string {

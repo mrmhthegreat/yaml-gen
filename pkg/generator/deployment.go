@@ -10,8 +10,6 @@ import (
 
 // Dockerfile, docker-compose and load-balancer (nginx / traefik) configs.
 
-var supportedLB = map[string]bool{"nginx": true, "traefik": true, "cloudflare": true}
-
 type DeploymentContext struct {
 	Config     *config.Config
 	Project    *modules.Project
@@ -165,11 +163,6 @@ func (g *Generator) GenerateDeployment() error {
 		return nil
 	}
 
-	dep := ctx.Deployment
-	if dep == nil {
-		dep = &modules.Deployment{}
-	}
-
 	// Dockerfile — always on by default
 	if true {
 		if err := g.RenderTo("deploy/deployment/Dockerfile", "infra/docker/Dockerfile", ctx); err != nil {
@@ -179,10 +172,6 @@ func (g *Generator) GenerateDeployment() error {
 
 	// Docker Compose: on by default when a load balancer is configured
 	dcEnabled := ctx.LBEnabled
-	if dep.Docker != nil {
-		// check for docker_compose enabled field — but we don't have a separate struct
-		// so default: on when LB is on, off otherwise
-	}
 	if dcEnabled {
 		if err := g.RenderTo("deploy/deployment/docker-compose.yml", "infra/docker/docker-compose.yml", ctx); err != nil {
 			return err

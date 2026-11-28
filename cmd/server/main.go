@@ -32,6 +32,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/subtle"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -132,10 +133,10 @@ func withAuth(apiKey string, h http.HandlerFunc) http.HandlerFunc {
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		supplied := r.Header.Get("X-API-Key")
-		if supplied == "" || supplied != apiKey {
+		if supplied == "" || subtle.ConstantTimeCompare([]byte(supplied), []byte(apiKey)) != 1 {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
-			json.NewEncoder(w).Encode(map[string]string{
+			_ = json.NewEncoder(w).Encode(map[string]string{
 				"error": "missing or invalid X-API-Key header",
 			})
 			return
@@ -290,7 +291,7 @@ func modulesHandler(w http.ResponseWriter, r *http.Request) {
 		{"payment", "GeneratePayment", "Stripe + PayPal payment gateway + manager + controller + webhooks", nil},
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(modulesResponse{Modules: modules})
+	_ = json.NewEncoder(w).Encode(modulesResponse{Modules: modules})
 }
 
 // ─── Validate ──────────────────────────────────────────────────────────────
@@ -342,7 +343,7 @@ func validateHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		w.WriteHeader(http.StatusBadRequest)
 	}
-	json.NewEncoder(w).Encode(validateResponse{
+	_ = json.NewEncoder(w).Encode(validateResponse{
 		OK:       ok,
 		Errors:   toItems(errList.Hard()),
 		Warnings: toItems(errList.Warnings()),
@@ -468,7 +469,7 @@ func generateHandler(w http.ResponseWriter, r *http.Request) {
 	if errList.HasHard() {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(generateResponse{
+		_ = json.NewEncoder(w).Encode(generateResponse{
 			Errors: toItems(errList.Hard()),
 		})
 		return
@@ -560,7 +561,7 @@ func generateHandler(w http.ResponseWriter, r *http.Request) {
 	files, _ := walkSession(outDir)
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(generateResponse{
+	_ = json.NewEncoder(w).Encode(generateResponse{
 		SessionID: sessionID,
 		OutputDir: outDir,
 		Files:     files,
@@ -634,7 +635,7 @@ func sessionHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"session_id": id,
 			"files":      files,
 		})
@@ -655,7 +656,7 @@ func sessionHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Write(body)
+		_, _ = w.Write(body)
 	case "zip":
 		zipBytes, err := zipSession(s.Dir)
 		if err != nil {
@@ -664,7 +665,7 @@ func sessionHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/zip")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=yaml-gen-%s.zip", id))
-		w.Write(zipBytes)
+		_, _ = w.Write(zipBytes)
 	default:
 		http.Error(w, "unknown session action: "+action, http.StatusBadRequest)
 	}
@@ -710,7 +711,7 @@ func zipSession(dir string) ([]byte, error) {
 		if err != nil {
 			return err
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		_, err = io.Copy(w, f)
 		return err
 	})
@@ -754,5 +755,5 @@ func lookupSession(id string) *session {
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }

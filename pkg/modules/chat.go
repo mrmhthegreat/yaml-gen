@@ -6,19 +6,19 @@ import (
 
 // Chat — SECTION 9. REST chat; realtime delivery lives in SECTION 12.
 type Chat struct {
-	Enabled         bool              `yaml:"enabled"`
-	Modes           ChatModes         `yaml:"modes,omitempty"`
-	RealtimeEnabled bool              `yaml:"realtime_enabled,omitempty"`
-	Models          *ChatModels        `yaml:"models,omitempty"`
-	Repository      *ChatRepository    `yaml:"repository,omitempty"`
-	Controller      *ChatController    `yaml:"controller,omitempty"`
-	WebDashboard   *WebDashboard      `yaml:"web_dashboard,omitempty"`
+	Enabled         bool            `yaml:"enabled"`
+	Modes           ChatModes       `yaml:"modes,omitempty"`
+	RealtimeEnabled bool            `yaml:"realtime_enabled,omitempty"`
+	Models          *ChatModels     `yaml:"models,omitempty"`
+	Repository      *ChatRepository `yaml:"repository,omitempty"`
+	Controller      *ChatController `yaml:"controller,omitempty"`
+	WebDashboard    *WebDashboard   `yaml:"web_dashboard,omitempty"`
 }
 
 // ChatModes — conversation types.
 type ChatModes struct {
-	Support     bool `yaml:"support,omitempty"`
-	UserToUser  bool `yaml:"user_to_user,omitempty"`
+	Support    bool `yaml:"support,omitempty"`
+	UserToUser bool `yaml:"user_to_user,omitempty"`
 }
 
 // ChatModels — extra fields/relations on conversation + message.
@@ -29,20 +29,20 @@ type ChatModels struct {
 
 // ChatModelCfg — extra model config.
 type ChatModelCfg struct {
-	Enabled    bool              `yaml:"enabled,omitempty"`
-	Timestamps bool              `yaml:"timestamps,omitempty"`
-	SoftDelete bool              `yaml:"soft_delete,omitempty"`
-	Fields     []map[string]any  `yaml:"fields,omitempty"`
-	Relations  []map[string]any  `yaml:"relations,omitempty"`
-	Indexes    []map[string]any  `yaml:"indexes,omitempty"`
+	Enabled    bool             `yaml:"enabled,omitempty"`
+	Timestamps bool             `yaml:"timestamps,omitempty"`
+	SoftDelete bool             `yaml:"soft_delete,omitempty"`
+	Fields     []map[string]any `yaml:"fields,omitempty"`
+	Relations  []map[string]any `yaml:"relations,omitempty"`
+	Indexes    []map[string]any `yaml:"indexes,omitempty"`
 }
 
 // ChatRepository — repository-level overrides.
 type ChatRepository struct {
 	SearchFields  map[string][]string `yaml:"search_fields,omitempty"`
-	DefaultSort   map[string]SortCfg   `yaml:"default_sort,omitempty"`
-	Pagination    *ChatPagination       `yaml:"pagination,omitempty"`
-	CustomMethods []ChatCustomMethod   `yaml:"custom_methods,omitempty"`
+	DefaultSort   map[string]SortCfg  `yaml:"default_sort,omitempty"`
+	Pagination    *ChatPagination     `yaml:"pagination,omitempty"`
+	CustomMethods []ChatCustomMethod  `yaml:"custom_methods,omitempty"`
 }
 
 // SortCfg — sort direction per model.
@@ -65,12 +65,12 @@ type ChatCustomMethod struct {
 
 // ChatController — REST controller.
 type ChatController struct {
-	Enabled             bool                       `yaml:"enabled,omitempty"`
-	BasePath            string                     `yaml:"base_path,omitempty"`
-	Middleware          []string                   `yaml:"middleware,omitempty"`
-	AutoGenerateRoutes  bool                       `yaml:"auto_generate_routes,omitempty"`
-	Endpoints           map[string]ChatEndpoint   `yaml:"endpoints,omitempty"`
-	Validation          map[string]map[string]map[string]any `yaml:"validation,omitempty"`
+	Enabled            bool                                 `yaml:"enabled,omitempty"`
+	BasePath           string                               `yaml:"base_path,omitempty"`
+	Middleware         []string                             `yaml:"middleware,omitempty"`
+	AutoGenerateRoutes bool                                 `yaml:"auto_generate_routes,omitempty"`
+	Endpoints          map[string]ChatEndpoint              `yaml:"endpoints,omitempty"`
+	Validation         map[string]map[string]map[string]any `yaml:"validation,omitempty"`
 }
 
 // ChatEndpoint — one chat endpoint.

@@ -8,3 +8,6 @@ formatters:
   enable: [gofmt, goimports]
   exclusions:
     paths: [generated, bin]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

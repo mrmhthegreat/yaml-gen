@@ -442,10 +442,6 @@ func (r *Registry) structInfo(f *RawField, name string, ptr, isList bool, label,
 			return nil
 		}
 		r.MarkUsage(name, "embedded", errs, label)
-		prefix := f.Prefix
-		if prefix == "" {
-			prefix = snakeCase(f.Name) + "_"
-		}
 		ptrStr := ""
 		if ptr {
 			ptrStr = "*"
@@ -763,16 +759,7 @@ func joinKeys(m map[string]struct{ Go, PG, API string }) string {
 	return strings.Join(keys, ", ")
 }
 
-func cond(b bool, t, f string) string {
-	if b {
-		return t
-	}
-	return f
-}
-
-// condStr is identical to cond — kept under a separate name only because the
-// call sites that pass strings (vs. Kind values) read slightly clearer with
-// the explicit "_str" suffix. Inlined for simplicity.
+// condStr returns t when b is true, otherwise f.
 func condStr(b bool, t, f string) string {
 	if b {
 		return t

@@ -1,6 +1,6 @@
 {{- $cfg := .Config -}}
 permissions:
-{{- if $cfg.Authentication.Enabled }}
+{{- if and $cfg.Authentication $cfg.Authentication.Enabled }}
   - key: auth.login
     display_name: Login
     description: Authenticate and receive a token

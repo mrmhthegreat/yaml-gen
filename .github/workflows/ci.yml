@@ -33,7 +33,17 @@ jobs:
       - uses: actions/setup-go@v6
         with: {go-version-file: go.mod}
       - uses: golangci/golangci-lint-action@v8
-        with: {version: latest}
+        with: {version: v2.15.0}
+
+  docs:
+    name: Build docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install markdown pygments jinja2
+      - run: python scripts/build-docs.py
 
   # Generates a full project for every framework and makes sure it compiles.
   generate:

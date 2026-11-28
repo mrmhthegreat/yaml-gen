@@ -17,11 +17,6 @@ type AppContext struct {
 
 func (g *Generator) buildAppContext() *AppContext {
 	cfg := g.Config
-	// Nil-safe defaults so templates don't nil-deref on optional modules.
-	swagger := cfg.Swagger
-	if swagger == nil {
-		swagger = &modules.Swagger{}
-	}
 	return &AppContext{
 		Config:     cfg,
 		Project:    &cfg.Project,

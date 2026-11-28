@@ -6,13 +6,13 @@ import (
 
 // Swagger — OpenAPI doc generation.
 type Swagger struct {
-	Enabled     bool         `yaml:"enabled"`
-	Title       string       `yaml:"title,omitempty"`
-	Description string       `yaml:"description,omitempty"`
-	Version     string       `yaml:"version,omitempty"`
-	Host        string       `yaml:"host,omitempty"`
-	BasePath    string       `yaml:"base_path,omitempty"`
-	Schemes     []string     `yaml:"schemes,omitempty"`
+	Enabled     bool           `yaml:"enabled"`
+	Title       string         `yaml:"title,omitempty"`
+	Description string         `yaml:"description,omitempty"`
+	Version     string         `yaml:"version,omitempty"`
+	Host        string         `yaml:"host,omitempty"`
+	BasePath    string         `yaml:"base_path,omitempty"`
+	Schemes     []string       `yaml:"schemes,omitempty"`
 	Contact     SwaggerContact `yaml:"contact,omitempty"`
 	License     SwaggerLicense `yaml:"license,omitempty"`
 }

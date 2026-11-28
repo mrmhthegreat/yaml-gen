@@ -1,7 +1,7 @@
 .PHONY: test build run validate tidy clean zip
 
 GO ?= go
-CONFIG ?= tests/integration/testdata/m.yaml
+CONFIG ?= m.yaml
 
 test:
 	$(GO) test ./... -v -count=1

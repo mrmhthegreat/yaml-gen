@@ -915,7 +915,7 @@ func (g *Generator) resolveDTO(m *modules.Model, dtoName, opType string) string 
 			return d.Name
 		}
 	}
-	return strings.Title(opType) + m.Name + "Request"
+	return capitalizeWord(opType) + m.Name + "Request"
 }
 
 // processFileUploads ports process_file_uploads / dto_file_uploads.
@@ -1178,9 +1178,9 @@ func (g *Generator) resolveEndpointResponse(ctx *SQLModelContext, respCfg *modul
 		}
 	default:
 		epResp = EpResponse{
-			Struct:            fmt.Sprintf("%s%sResponse", m.Name, strings.Title(epType)),
-			Converter:         "To" + m.Name + strings.Title(epType) + "Response",
-			ConverterListName: "To" + m.Name + strings.Title(epType) + "ResponseList",
+			Struct:            fmt.Sprintf("%s%sResponse", m.Name, capitalizeWord(epType)),
+			Converter:         "To" + m.Name + capitalizeWord(epType) + "Response",
+			ConverterListName: "To" + m.Name + capitalizeWord(epType) + "ResponseList",
 		}
 	}
 
@@ -1677,14 +1677,6 @@ func anyEpRBAC(eps []*CtrlEndpoint) bool {
 
 func afHasUUID(af modules.AutoField) bool {
 	return af.Generator == "uuid"
-}
-
-// afGoName — the model field an auto_field targets (field: wins over name:).
-func afGoName(af modules.AutoField) string {
-	if af.Field != "" {
-		return toGoFieldName(af.Field)
-	}
-	return toGoFieldName(af.Name)
 }
 
 func anyAutoFieldContext(afs []modules.AutoField) bool {

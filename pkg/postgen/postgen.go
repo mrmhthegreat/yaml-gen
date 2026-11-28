@@ -54,20 +54,20 @@ func Run(outputDir string, o Options) error {
 	}
 	if o.Format {
 		fixed, failed := FixTree(abs)
-		fmt.Fprintf(out, "  🧹  formatted %d Go files, fixed imports in %d\n", fixed.Files, fixed.Changed)
+		logf(out, "  🧹  formatted %d Go files, fixed imports in %d\n", fixed.Files, fixed.Changed)
 		for _, f := range failed {
-			fmt.Fprintf(out, "  ⚠️  %s\n", f)
+			logf(out, "  ⚠️  %s\n", f)
 		}
 		if p, err := exec.LookPath("goimports"); err == nil {
 			cmd := exec.Command(p, "-w", ".")
 			cmd.Dir = abs
 			if b, err := cmd.CombinedOutput(); err != nil {
-				fmt.Fprintf(out, "  ⚠️  goimports failed: %s\n", strings.TrimSpace(string(b)))
+				logf(out, "  ⚠️  goimports failed: %s\n", strings.TrimSpace(string(b)))
 			} else {
-				fmt.Fprintln(out, "  🧹  goimports -w . done")
+				logln(out, "  🧹  goimports -w . done")
 			}
 		} else {
-			fmt.Fprintln(out, "  ℹ️  goimports not installed — built-in import fixer used (adds standard-library imports only)")
+			logln(out, "  ℹ️  goimports not installed — built-in import fixer used (adds standard-library imports only)")
 		}
 	}
 	if o.Tidy {
@@ -79,23 +79,23 @@ func Run(outputDir string, o Options) error {
 func runSQLC(abs string, out io.Writer) {
 	if _, err := os.Stat(filepath.Join(abs, "sqlc.yaml")); err != nil {
 		if _, err2 := os.Stat(filepath.Join(abs, "sqlc.yml")); err2 != nil {
-			fmt.Fprintln(out, "  ℹ️  no sqlc.yaml in output — skipping sqlc generate")
+			logln(out, "  ℹ️  no sqlc.yaml in output — skipping sqlc generate")
 			return
 		}
 	}
 	p, err := exec.LookPath("sqlc")
 	if err != nil {
-		fmt.Fprintln(out, "  ⚠️  sqlc not installed — run `sqlc generate` yourself (https://docs.sqlc.dev/en/latest/overview/install.html)")
+		logln(out, "  ⚠️  sqlc not installed — run `sqlc generate` yourself (https://docs.sqlc.dev/en/latest/overview/install.html)")
 		return
 	}
-	fmt.Fprintln(out, "  ⚙️  Running sqlc generate...")
+	logln(out, "  ⚙️  Running sqlc generate...")
 	cmd := exec.Command(p, "generate")
 	cmd.Dir = abs
 	if b, err := cmd.CombinedOutput(); err != nil {
-		fmt.Fprintf(out, "  ⚠️  sqlc generate failed:\n%s\n", strings.TrimSpace(string(b)))
+		logf(out, "  ⚠️  sqlc generate failed:\n%s\n", strings.TrimSpace(string(b)))
 		return
 	}
-	fmt.Fprintln(out, "  ✅  sqlc generate ok")
+	logln(out, "  ✅  sqlc generate ok")
 }
 
 // runTidy runs `go mod tidy` in every module directory (a generated project
@@ -110,11 +110,11 @@ func runTidy(abs string, out io.Writer) {
 	})
 	sort.Strings(dirs)
 	for _, d := range dirs {
-		fmt.Fprintf(out, "  ⚙️  go mod tidy (%s)\n", relOr(abs, d))
+		logf(out, "  ⚙️  go mod tidy (%s)\n", relOr(abs, d))
 		cmd := exec.Command("go", "mod", "tidy")
 		cmd.Dir = d
 		if b, err := cmd.CombinedOutput(); err != nil {
-			fmt.Fprintf(out, "  ⚠️  go mod tidy failed (offline?): %s\n", firstLine(string(b)))
+			logf(out, "  ⚠️  go mod tidy failed (offline?): %s\n", firstLine(string(b)))
 		}
 	}
 }
@@ -488,3 +488,9 @@ func importName(is *ast.ImportSpec) string {
 	}
 	return ""
 }
+
+// logf and logln write progress output. A failed write to the progress stream
+// (for example a closed pipe) must never abort generation, so errors are
+// deliberately dropped in exactly one place.
+func logf(w io.Writer, format string, args ...any) { _, _ = fmt.Fprintf(w, format, args...) }
+func logln(w io.Writer, args ...any)               { _, _ = fmt.Fprintln(w, args...) }

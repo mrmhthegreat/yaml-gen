@@ -25,9 +25,6 @@ type WebhooksContext struct {
 	Events    []string // validated event names (entity.action shape)
 }
 
-// eventShapeRE — the same shape as the audit eventRE: `entity.action`.
-var webhookEventRE = strings.NewReplacer()
-
 func (g *Generator) buildWebhooksContext() *WebhooksContext {
 	cfg := g.Config
 	if cfg.Webhooks == nil || !cfg.Webhooks.Enabled {

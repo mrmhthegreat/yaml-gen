@@ -6,10 +6,10 @@ import (
 
 // CI — CI/CD config.
 type CI struct {
-	Enabled    bool   `yaml:"enabled"`
-	Provider   string `yaml:"provider,omitempty"`     // github | gitlab
-	GoVersion  string `yaml:"go_version,omitempty"`
-	Steps      CISteps `yaml:"steps,omitempty"`
+	Enabled   bool    `yaml:"enabled"`
+	Provider  string  `yaml:"provider,omitempty"` // github | gitlab
+	GoVersion string  `yaml:"go_version,omitempty"`
+	Steps     CISteps `yaml:"steps,omitempty"`
 }
 
 // CISteps — which CI steps to enable.

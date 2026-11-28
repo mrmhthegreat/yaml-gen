@@ -18,7 +18,8 @@ import (
 	"github.com/mrmhthegreat/yaml-gen/pkg/modules"
 )
 
-const mYAMLPath = "testdata/m.yaml"
+// mYAMLPath points at the example config shipped at the repository root.
+const mYAMLPath = "../../m.yaml"
 
 // TestLoad_RealMYAML loads the real m.yaml and ensures no parser-level
 // error. (Per-section semantic problems are checked in subsequent tests.)
@@ -158,15 +159,12 @@ func TestLoad_RealMYAML_FieldCoercion(t *testing.T) {
 func TestLoad_RealMYAML_DependencyMatrix(t *testing.T) {
 	cfg, _ := config.Load(mYAMLPath)
 
-	// We expect the CORS finding (allow_origins=* + allow_credentials=true)
-	foundCORS := false
+	// The shipped example must not trip the CORS rule
+	// (allow_origins "*" combined with allow_credentials true).
 	for _, ve := range cfg.ValidationErrors.Items() {
 		if ve.Code == "cors.creds_wildcard" {
-			foundCORS = true
+			t.Errorf("unexpected cors.creds_wildcard finding in the shipped m.yaml: %v", ve)
 		}
-	}
-	if !foundCORS {
-		t.Error("expected cors.creds_wildcard finding (real m.yaml has this config bug)")
 	}
 
 	// session.cookie_secure warning should be present (cookie_secure=false in m.yaml)
@@ -255,26 +253,16 @@ func TestLoad_RealMYAML_PermissionPrefixWarnings(t *testing.T) {
 	}
 }
 
-// TestLoad_RealMYAML_NoHardErrors verifies that m.yaml has ZERO hard
-// errors AFTER we acknowledge the CORS finding (which is a real config
-// issue in m.yaml — the user wrote `allow_credentials: true` with
-// `allow_origins: "*"`, which is genuinely incompatible per the YAML
-// docs).
-//
-// If the user fixes m.yaml to remove the CORS issue, this test will
-// need updating.
-func TestLoad_RealMYAML_HasOnlyCORSError(t *testing.T) {
-	cfg, _ := config.Load(mYAMLPath)
-	hards := cfg.ValidationErrors.Hard()
-	if len(hards) == 0 {
-		t.Log("m.yaml now has zero hard errors — update this test!")
-		return
+// TestLoad_RealMYAML_NoHardErrors guarantees the example config shipped with
+// the project always validates cleanly. If a new validator rule starts
+// flagging m.yaml, fix the example (or the rule) rather than this test.
+func TestLoad_RealMYAML_NoHardErrors(t *testing.T) {
+	cfg, err := config.Load(mYAMLPath)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
 	}
-	// Should be ONLY the CORS finding
-	for _, ve := range hards {
-		if ve.Code != "cors.creds_wildcard" {
-			t.Errorf("unexpected hard error in m.yaml: %v (allowed: cors.creds_wildcard only)", ve)
-		}
+	for _, ve := range cfg.ValidationErrors.Hard() {
+		t.Errorf("unexpected hard error in m.yaml: %v", ve)
 	}
 }
 

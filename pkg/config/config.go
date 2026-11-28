@@ -225,9 +225,7 @@ func LoadBytes(data []byte, source string) (*Config, error) {
 		s := &cfg.Structs[i]
 		// Convert []map[string]any to []Field (coercion.StructSpec expects fields as map).
 		fields := make([]map[string]any, 0, len(s.Fields))
-		for _, sf := range s.Fields {
-			fields = append(fields, sf)
-		}
+		fields = append(fields, s.Fields...)
 		cfg.Registry.RegisterStruct(&coercion.StructSpec{
 			Name:   s.Name,
 			Fields: fields,

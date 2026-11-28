@@ -19,37 +19,37 @@ func (e *Email) Validate(_ *Config) []ValidationError {
 	if e.SMTPHostEnv == "" {
 		out = append(out, ValidationError{
 			Severity: SeverityError,
-			Module:  "email",
-			Path:    "email.smtp_host_env",
-			Code:    "email.host_required",
-			Message: "email.enabled=true requires smtp_host_env (env var name).",
+			Module:   "email",
+			Path:     "email.smtp_host_env",
+			Code:     "email.host_required",
+			Message:  "email.enabled=true requires smtp_host_env (env var name).",
 		})
 	}
 	if e.SMTPPortEnv == "" {
 		out = append(out, ValidationError{
 			Severity: SeverityError,
-			Module:  "email",
-			Path:    "email.smtp_port_env",
-			Code:    "email.port_required",
-			Message: "email.enabled=true requires smtp_port_env (env var name).",
+			Module:   "email",
+			Path:     "email.smtp_port_env",
+			Code:     "email.port_required",
+			Message:  "email.enabled=true requires smtp_port_env (env var name).",
 		})
 	}
 	if e.SMTPUserEnv == "" {
 		out = append(out, ValidationError{
 			Severity: SeverityError,
-			Module:  "email",
-			Path:    "email.smtp_user_env",
-			Code:    "email.user_required",
-			Message: "email.enabled=true requires smtp_user_env (env var name).",
+			Module:   "email",
+			Path:     "email.smtp_user_env",
+			Code:     "email.user_required",
+			Message:  "email.enabled=true requires smtp_user_env (env var name).",
 		})
 	}
 	if e.SMTPPasswordEnv == "" {
 		out = append(out, ValidationError{
 			Severity: SeverityError,
-			Module:  "email",
-			Path:    "email.smtp_password_env",
-			Code:    "email.password_required",
-			Message: "email.enabled=true requires smtp_password_env (env var name).",
+			Module:   "email",
+			Path:     "email.smtp_password_env",
+			Code:     "email.password_required",
+			Message:  "email.enabled=true requires smtp_password_env (env var name).",
 		})
 	}
 	return out

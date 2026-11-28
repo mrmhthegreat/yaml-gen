@@ -1,7 +1,6 @@
 package generator
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/mrmhthegreat/yaml-gen/pkg/config"
@@ -228,18 +227,4 @@ func (g *Generator) GenerateCron() error {
 	}
 
 	return nil
-}
-
-// formatCronJobForLog is a small helper used by the generator's log output.
-// Not currently called from the template — kept for future use.
-func (j CronJobInfo) formatCronJobForLog() string {
-	tags := ""
-	if len(j.Tags) > 0 {
-		tags = fmt.Sprintf(" [%s]", strings.Join(j.Tags, ","))
-	}
-	paused := ""
-	if j.Paused {
-		paused = " (paused)"
-	}
-	return fmt.Sprintf("%s %s -> %s%s%s", j.Schedule, j.Name, j.Function, tags, paused)
 }

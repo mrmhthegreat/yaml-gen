@@ -114,9 +114,7 @@ func messageBaseFields(uidGoType string) []EmailColumn {
 func sqlTypeForGoType(goType string, nullable bool) string {
 	t := goType
 
-	if strings.HasPrefix(t, "*") {
-		t = t[1:]
-	}
+	t = strings.TrimPrefix(t, "*")
 	switch t {
 	case "int64", "int", "int32", "uint", "uint64":
 		return "BIGINT"

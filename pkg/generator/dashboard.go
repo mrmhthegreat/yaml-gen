@@ -517,7 +517,7 @@ func (g *Generator) buildDashboardEndpoints(ctx *SQLModelContext) []*CtrlEndpoin
 		// (getter.Response fields, auto-expanded; else getter.Fields; else
 		// every visible column) so a shared projection dedupes when both
 		// the API endpoint and the page exist.
-		src := []string{}
+		var src []string
 		if getter.Response != nil {
 			if len(getter.Response.Fields) == 0 {
 				src = ctx.autoFields()

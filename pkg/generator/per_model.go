@@ -542,7 +542,7 @@ func (g *Generator) renderStaticRuntimes() error {
 //	// developing locally, use `replace <shared_module> => ./<shared_dir>`.
 func (g *Generator) ensureSharedGoMod() error {
 	p := g.resolvePaths()
-	if !(p.SharedEnabled && p.SharedModule != "") {
+	if !p.SharedEnabled || p.SharedModule == "" {
 		return nil
 	}
 	goModPath := p.SharedDir + "/go.mod"
@@ -629,7 +629,9 @@ func (g *Generator) renderGoMod(ctx Ctx) error {
 		prefix = dir + "/"
 	}
 
-	g.RenderTo("go.work", "go.work", ctx)
+	if err := g.RenderTo("go.work", "go.work", ctx); err != nil {
+		return err
+	}
 
 	return g.RenderTo("go.mod", prefix+"go.mod", ctx)
 }

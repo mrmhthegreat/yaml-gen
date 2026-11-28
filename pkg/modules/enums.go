@@ -19,7 +19,7 @@ type StructField = map[string]any
 
 // Struct — one shared struct type declared at the top level.
 type Struct struct {
-	Name   string         `yaml:"name"`
+	Name   string        `yaml:"name"`
 	Fields []StructField `yaml:"fields"`
 }
 

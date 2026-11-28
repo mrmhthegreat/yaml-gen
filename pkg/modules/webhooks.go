@@ -2,10 +2,10 @@ package modules
 
 // Webhooks — external system event subscription.
 type Webhooks struct {
-	Enabled       bool     `yaml:"enabled"`
-	RetryAttempts int      `yaml:"retry_attempts,omitempty"`
-	Timeout       string   `yaml:"timeout,omitempty"`
-	Events        []string `yaml:"events,omitempty"`
+	Enabled       bool             `yaml:"enabled"`
+	RetryAttempts int              `yaml:"retry_attempts,omitempty"`
+	Timeout       string           `yaml:"timeout,omitempty"`
+	Events        []string         `yaml:"events,omitempty"`
 	Delivery      *WebhookDelivery `yaml:"delivery,omitempty"`
 }
 

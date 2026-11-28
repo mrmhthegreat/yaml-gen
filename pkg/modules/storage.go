@@ -19,12 +19,12 @@ type SupabaseConfig struct {
 
 // S3Config — AWS S3 / MinIO / R2 / Spaces.
 type S3Config struct {
-	EndpointEnv       string `yaml:"endpoint_env,omitempty"`
-	RegionEnv         string `yaml:"region_env,omitempty"`
-	BucketEnv         string `yaml:"bucket_env,omitempty"`
-	AccessKeyIDEnv    string `yaml:"access_key_id_env,omitempty"`
+	EndpointEnv        string `yaml:"endpoint_env,omitempty"`
+	RegionEnv          string `yaml:"region_env,omitempty"`
+	BucketEnv          string `yaml:"bucket_env,omitempty"`
+	AccessKeyIDEnv     string `yaml:"access_key_id_env,omitempty"`
 	SecretAccessKeyEnv string `yaml:"secret_access_key_env,omitempty"`
-	UseSSLEnv         string `yaml:"use_ssl_env,omitempty"`
+	UseSSLEnv          string `yaml:"use_ssl_env,omitempty"`
 }
 
 // LocalConfig — local filesystem storage.

@@ -2,7 +2,6 @@ package generator
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/mrmhthegreat/yaml-gen/pkg/config"
@@ -122,9 +121,7 @@ func pascalToCamel(name string) string {
 
 func varNameForConstructor(call string) string {
 	base := strings.SplitN(call, "(", 2)[0]
-	if strings.HasPrefix(base, "New") {
-		base = base[3:]
-	}
+	base = strings.TrimPrefix(base, "New")
 	return pascalToCamel(base)
 }
 
@@ -279,8 +276,8 @@ func extractAuthRoutes(cfg *config.Config) []Route {
 			}
 			if p.Endpoints.Web.Enabled {
 				routes = append(routes,
-					Route{Name: strings.Title(provider) + "LoginWeb", Method: "GET", Path: pathJoin(basePath, "/"+provider+"/login"), RouteType: RouteWeb, Handler: strings.Title(provider) + "LoginWeb", HandlerInstance: "NewSocialAuthHandler()", Category: "socailauth"},
-					Route{Name: strings.Title(provider) + "CallbackWeb", Method: "GET", Path: or2(p.Endpoints.Web.CallbackPath, "/auth/"+provider+"/callback"), RouteType: RouteWeb, Handler: strings.Title(provider) + "CallbackWeb", HandlerInstance: "NewSocialAuthHandler()", Category: "socailauth"},
+					Route{Name: capitalizeWord(provider) + "LoginWeb", Method: "GET", Path: pathJoin(basePath, "/"+provider+"/login"), RouteType: RouteWeb, Handler: capitalizeWord(provider) + "LoginWeb", HandlerInstance: "NewSocialAuthHandler()", Category: "socailauth"},
+					Route{Name: capitalizeWord(provider) + "CallbackWeb", Method: "GET", Path: or2(p.Endpoints.Web.CallbackPath, "/auth/"+provider+"/callback"), RouteType: RouteWeb, Handler: capitalizeWord(provider) + "CallbackWeb", HandlerInstance: "NewSocialAuthHandler()", Category: "socailauth"},
 				)
 			}
 		}
@@ -633,11 +630,11 @@ func extractWebSocketRoutes(cfg *config.Config) []Route {
 				if !apiOK && !webOK {
 					continue
 				}
-				if !(ar.Enabled || wr.Enabled) {
+				if !ar.Enabled && !wr.Enabled {
 					continue
 				}
 				path := or2(ar.Path, or2(wr.Path, "/ws/"+key))
-				hInst := strings.Title(key) + "WebSocketHandler()"
+				hInst := capitalizeWord(key) + "WebSocketHandler()"
 				routes = append(routes, Route{
 					Name: key + "WebSocket", Method: "WS", Path: path, RouteType: RouteWebSocket,
 					Handler: key, HandlerInstance: hInst, Category: key,
@@ -746,13 +743,6 @@ func (g *Generator) GenerateRoutes() error {
 		prefix = dir + "/"
 	}
 	return g.RenderTo("internal/routes/routes.go", prefix+"internal/routes/routes.go", ctx)
-}
-
-// sortRoutes ensures deterministic output.
-func sortRoutes(routes []Route) {
-	sort.SliceStable(routes, func(i, j int) bool {
-		return routes[i].Path < routes[j].Path
-	})
 }
 
 // injectStoreArg makes API constructors receive the sqlc Store they all

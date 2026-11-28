@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% set active = 'docs' %}
+{% block title %}{{ page.title }} · yaml-gen docs{% endblock %}
+{% block description %}{{ page.description }}{% endblock %}
+{% block bodyclass %}docs-page{% endblock %}
+{% block menubtn %}
+<button class="icon-btn menu-btn" id="menu-btn" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+</button>
+{% endblock %}
+{% block content %}
+<div class="layout">
+  <aside class="sidebar" id="sidebar" aria-label="Documentation">
+    {% for group in nav %}
+    <div class="nav-group">
+      <p class="nav-title">{{ group.title }}</p>
+      <ul>
+        {% for item in group['items'] %}
+        <li><a href="{{ root }}{{ item.url }}"{% if item.slug == current %} class="current" aria-current="page"{% endif %}>{{ item.title }}</a></li>
+        {% endfor %}
+        {% if group.title == 'Reference' %}
+        <li><a href="{{ root }}reference/">Configuration reference <span class="ext">↗</span></a></li>
+        {% endif %}
+      </ul>
+    </div>
+    {% endfor %}
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+
+  <main id="main" class="content">
+    <article class="prose">
+      {{ page.html | safe }}
+    </article>
+
+    <div class="edit-row">
+      <a href="{{ edit_url }}">Edit this page on GitHub</a>
+    </div>
+
+    <nav class="pager" aria-label="Pagination">
+      {% if prev %}<a class="prev" href="{{ prev.url }}"><span>Previous</span><strong>{{ prev.title }}</strong></a>{% else %}<span></span>{% endif %}
+      {% if next %}<a class="next" href="{{ next.url }}"><span>Next</span><strong>{{ next.title }}</strong></a>{% endif %}
+    </nav>
+  </main>
+
+  <aside class="toc" aria-label="On this page">
+    {% if page.toc %}
+    <p class="nav-title">On this page</p>
+    <ul>
+      {% for h in page.toc %}
+      <li><a href="#{{ h.id }}">{{ h.name }}</a></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </aside>
+</div>
+<footer class="footer slim"><div class="wrap">
+  <span>MIT licensed · © yaml-gen contributors</span>
+  <span><a href="{{ repo }}">GitHub</a> · <a href="{{ repo }}/issues">Issues</a> · <a href="{{ repo }}/blob/main/SECURITY.md">Security</a></span>
+</div></footer>
+{% endblock %}

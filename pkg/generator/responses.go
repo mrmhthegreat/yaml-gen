@@ -134,9 +134,10 @@ func (g *Generator) responseFields(ctx *SQLModelContext, names []string, include
 			}
 		}
 		// sqlc never generates int — BIGINT columns are int64
-		if t == "int" {
+		switch t {
+		case "int":
 			t = "int64"
-		} else if t == "*int" {
+		case "*int":
 			t = "*int64"
 		}
 		out = append(out, ResponseField{
@@ -248,9 +249,10 @@ func (g *Generator) typedFields(rm *modules.Model, selectFields []string) []Resp
 					t = "string"
 				}
 			}
-			if t == "int" {
+			switch t {
+			case "int":
 				t = "int64"
-			} else if t == "*int" {
+			case "*int":
 				t = "*int64"
 			}
 			out = append(out, ResponseField{

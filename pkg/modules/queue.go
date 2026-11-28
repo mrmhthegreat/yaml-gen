@@ -6,12 +6,12 @@ import (
 
 // Queue — background job queue.
 type Queue struct {
-	Enabled       bool       `yaml:"enabled"`
-	Driver         string     `yaml:"driver,omitempty"`       // redis | sqs
-	Workers        int        `yaml:"workers,omitempty"`
-	RetryAttempts  int        `yaml:"retry_attempts,omitempty"`
-	RetryDelay     string     `yaml:"retry_delay,omitempty"`
-	Jobs           []JobDef   `yaml:"jobs,omitempty"`
+	Enabled       bool     `yaml:"enabled"`
+	Driver        string   `yaml:"driver,omitempty"` // redis | sqs
+	Workers       int      `yaml:"workers,omitempty"`
+	RetryAttempts int      `yaml:"retry_attempts,omitempty"`
+	RetryDelay    string   `yaml:"retry_delay,omitempty"`
+	Jobs          []JobDef `yaml:"jobs,omitempty"`
 }
 
 // JobDef — one background job.

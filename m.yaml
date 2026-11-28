@@ -121,10 +121,8 @@ project:
   dir: backend
 
   # [O] HTTP framework the generated service uses.
-  #     Valid: fiber, gin, net/http, chi.
-  #     The generator ONLY ships Fiber v3 templates today. Setting "gin" /
-  #     "net/http" / "chi" is accepted (validated) but the user must port
-  #     the templates themselves.
+  #     Valid: fiber (v3), gin, chi. (net/http passes validation but has
+  #     no templates yet.)
   #     Default: fiber
   framework: fiber
 

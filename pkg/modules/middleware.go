@@ -6,43 +6,43 @@ import (
 
 // Middleware — SECTION 3. CORS, CSRF, JWT, API keys, definitions, etc.
 type Middleware struct {
-	Maintenance   MaintenanceMW   `yaml:"maintenance,omitempty"`
-	Database      DatabaseMW      `yaml:"database,omitempty"`
-	CORS          CORS            `yaml:"cors,omitempty"`
-	Compression   Compression     `yaml:"compression,omitempty"`
-	Logging       Logging         `yaml:"logging,omitempty"`
-	CSRF          CSRF            `yaml:"csrf,omitempty"`
-	RateLimit     RateLimitSwitch `yaml:"rate_limit,omitempty"`
-	RBAC          RBACSwitch     `yaml:"rbac,omitempty"`
-	Dashboard     DashboardSwitch `yaml:"dashboard,omitempty"`
-	WebAuth       WebAuthMW       `yaml:"web_auth,omitempty"`
-	APIAuth       APIAuth         `yaml:"api_auth,omitempty"`
-	Definitions   []Definition    `yaml:"definitions,omitempty"`
-	Custom        []Definition    `yaml:"custom,omitempty"`
+	Maintenance MaintenanceMW   `yaml:"maintenance,omitempty"`
+	Database    DatabaseMW      `yaml:"database,omitempty"`
+	CORS        CORS            `yaml:"cors,omitempty"`
+	Compression Compression     `yaml:"compression,omitempty"`
+	Logging     Logging         `yaml:"logging,omitempty"`
+	CSRF        CSRF            `yaml:"csrf,omitempty"`
+	RateLimit   RateLimitSwitch `yaml:"rate_limit,omitempty"`
+	RBAC        RBACSwitch      `yaml:"rbac,omitempty"`
+	Dashboard   DashboardSwitch `yaml:"dashboard,omitempty"`
+	WebAuth     WebAuthMW       `yaml:"web_auth,omitempty"`
+	APIAuth     APIAuth         `yaml:"api_auth,omitempty"`
+	Definitions []Definition    `yaml:"definitions,omitempty"`
+	Custom      []Definition    `yaml:"custom,omitempty"`
 }
 
 // MaintenanceMW — maintenance mode.
 type MaintenanceMW struct {
-	Enabled        bool     `yaml:"enabled"`
-	ModeKeyEnv     string   `yaml:"mode_key_env,omitempty"`
-	ExcludePaths   []string `yaml:"exclude_paths,omitempty"`
-	RedirectPath   string   `yaml:"redirect_path,omitempty"`
-	APIErrorCode   string   `yaml:"api_error_code,omitempty"`
+	Enabled      bool     `yaml:"enabled"`
+	ModeKeyEnv   string   `yaml:"mode_key_env,omitempty"`
+	ExcludePaths []string `yaml:"exclude_paths,omitempty"`
+	RedirectPath string   `yaml:"redirect_path,omitempty"`
+	APIErrorCode string   `yaml:"api_error_code,omitempty"`
 }
 
 // DatabaseMW — DB handle injection.
 type DatabaseMW struct {
-	Enabled     bool   `yaml:"enabled"`
-	ContextKey  string `yaml:"context_key,omitempty"`
+	Enabled    bool   `yaml:"enabled"`
+	ContextKey string `yaml:"context_key,omitempty"`
 }
 
 // CORS — Cross-Origin Resource Sharing.
 type CORS struct {
-	Enabled           bool   `yaml:"enabled"`
-	AllowOrigins      string `yaml:"allow_origins,omitempty"`
-	AllowHeaders      string `yaml:"allow_headers,omitempty"`
-	AllowMethods      string `yaml:"allow_methods,omitempty"`
-	AllowCredentials  bool   `yaml:"allow_credentials,omitempty"`
+	Enabled          bool   `yaml:"enabled"`
+	AllowOrigins     string `yaml:"allow_origins,omitempty"`
+	AllowHeaders     string `yaml:"allow_headers,omitempty"`
+	AllowMethods     string `yaml:"allow_methods,omitempty"`
+	AllowCredentials bool   `yaml:"allow_credentials,omitempty"`
 }
 
 // Compression — gzip/deflate.
@@ -59,13 +59,13 @@ type Logging struct {
 
 // CSRF — Cross-Site Request Forgery protection.
 type CSRF struct {
-	Enabled     bool   `yaml:"enabled"`
-	Header      string `yaml:"header,omitempty"`
-	FormField   string `yaml:"form_field,omitempty"`
-	CookieName  string `yaml:"cookie_name,omitempty"`
-	SameSite    string `yaml:"same_site,omitempty"`
-	Expiration  string `yaml:"expiration,omitempty"`
-	ContextKey  string `yaml:"context_key,omitempty"`
+	Enabled    bool   `yaml:"enabled"`
+	Header     string `yaml:"header,omitempty"`
+	FormField  string `yaml:"form_field,omitempty"`
+	CookieName string `yaml:"cookie_name,omitempty"`
+	SameSite   string `yaml:"same_site,omitempty"`
+	Expiration string `yaml:"expiration,omitempty"`
+	ContextKey string `yaml:"context_key,omitempty"`
 }
 
 // RateLimitSwitch — global rate-limit toggle (per-route limits are in
@@ -86,30 +86,30 @@ type DashboardSwitch struct {
 
 // WebAuthMW — session/cookie auth for web routes.
 type WebAuthMW struct {
-	Enabled                 bool             `yaml:"enabled"`
-	EmailVerificationEnabled bool           `yaml:"email_verification_enabled,omitempty"`
-	Redirects               WebAuthRedirects `yaml:"redirects,omitempty"`
-	Claims                  []WebAuthClaim    `yaml:"claims,omitempty"`
-	VerifyExcludePaths      []string         `yaml:"verify_exclude_paths,omitempty"`
+	Enabled                  bool             `yaml:"enabled"`
+	EmailVerificationEnabled bool             `yaml:"email_verification_enabled,omitempty"`
+	Redirects                WebAuthRedirects `yaml:"redirects,omitempty"`
+	Claims                   []WebAuthClaim   `yaml:"claims,omitempty"`
+	VerifyExcludePaths       []string         `yaml:"verify_exclude_paths,omitempty"`
 }
 
 // APIAuth — JWT bearer auth for API routes.
 type APIAuth struct {
-	Enabled       bool         `yaml:"enabled"`
-	SecretKeyEnv  string       `yaml:"secret_key_env,omitempty"`
-	RefreshToken  RefreshToken `yaml:"refresh_token,omitempty"`
-	HeaderName    string       `yaml:"header_name,omitempty"`
-	Scheme        string       `yaml:"scheme,omitempty"`
-	Algorithm     string       `yaml:"algorithm,omitempty"`
-	ExpiryHours   int          `yaml:"expiry_hours,omitempty"`
-	Claims        []WebAuthClaim `yaml:"claims,omitempty"`
+	Enabled      bool           `yaml:"enabled"`
+	SecretKeyEnv string         `yaml:"secret_key_env,omitempty"`
+	RefreshToken RefreshToken   `yaml:"refresh_token,omitempty"`
+	HeaderName   string         `yaml:"header_name,omitempty"`
+	Scheme       string         `yaml:"scheme,omitempty"`
+	Algorithm    string         `yaml:"algorithm,omitempty"`
+	ExpiryHours  int            `yaml:"expiry_hours,omitempty"`
+	Claims       []WebAuthClaim `yaml:"claims,omitempty"`
 }
 
 // RefreshToken — refresh token endpoint config.
 type RefreshToken struct {
 	Enabled         bool         `yaml:"enabled"`
 	Expiry          string       `yaml:"expiry,omitempty"`
-	RotateOnRefresh  bool         `yaml:"rotate_on_refresh,omitempty"`
+	RotateOnRefresh bool         `yaml:"rotate_on_refresh,omitempty"`
 	RateLimit       RateLimitRef `yaml:"rate_limit,omitempty"`
 	Middleware      []string     `yaml:"middleware,omitempty"`
 }
@@ -120,52 +120,52 @@ type RefreshToken struct {
 // else is ignored. This keeps the YAML ergonomic (one block per mw kind)
 // without forcing every Definition to carry every possible field.
 type Definition struct {
-	Name             string             `yaml:"name"`
-	Type             string             `yaml:"type"`
-	Description      string             `yaml:"description,omitempty"`
+	Name        string `yaml:"name"`
+	Type        string `yaml:"type"`
+	Description string `yaml:"description,omitempty"`
 	// jwt
-	HeaderName       string             `yaml:"header_name,omitempty"`
-	Scheme           string             `yaml:"scheme,omitempty"`
-	SecretKeyEnv     string             `yaml:"secret_key_env,omitempty"`
-	Algorithm        string             `yaml:"algorithm,omitempty"`
-	Endpoint         string             `yaml:"endpoint,omitempty"`
-	ExpiryHours      int                `yaml:"expiry_hours,omitempty"`
-	Middleware       []string           `yaml:"middleware,omitempty"`
-	ContextKey       string             `yaml:"context_key,omitempty"`
-	DependsOn        string             `yaml:"depends_on,omitempty"`
-	Claims           []DefinitionClaim  `yaml:"claims,omitempty"`
+	HeaderName   string            `yaml:"header_name,omitempty"`
+	Scheme       string            `yaml:"scheme,omitempty"`
+	SecretKeyEnv string            `yaml:"secret_key_env,omitempty"`
+	Algorithm    string            `yaml:"algorithm,omitempty"`
+	Endpoint     string            `yaml:"endpoint,omitempty"`
+	ExpiryHours  int               `yaml:"expiry_hours,omitempty"`
+	Middleware   []string          `yaml:"middleware,omitempty"`
+	ContextKey   string            `yaml:"context_key,omitempty"`
+	DependsOn    string            `yaml:"depends_on,omitempty"`
+	Claims       []DefinitionClaim `yaml:"claims,omitempty"`
 	// api_key
-	Header           string             `yaml:"header,omitempty"`
+	Header string `yaml:"header,omitempty"`
 	// session_auth
-	SessionKey       string             `yaml:"session_key,omitempty"`
-	RedirectOnFail   string             `yaml:"redirect_on_fail,omitempty"`
+	SessionKey     string `yaml:"session_key,omitempty"`
+	RedirectOnFail string `yaml:"redirect_on_fail,omitempty"`
 	// rate_limit
-	MaxRequests      int                `yaml:"max_requests,omitempty"`
-	Window           string             `yaml:"window,omitempty"`
-	KeyGenerator     string             `yaml:"key_generator,omitempty"`
+	MaxRequests  int    `yaml:"max_requests,omitempty"`
+	Window       string `yaml:"window,omitempty"`
+	KeyGenerator string `yaml:"key_generator,omitempty"`
 	// header_check
-	RequiredHeaders  []RequiredHeader   `yaml:"required_headers,omitempty"`
+	RequiredHeaders []RequiredHeader `yaml:"required_headers,omitempty"`
 	// combined
-	Components       []Component        `yaml:"components,omitempty"`
+	Components []Component `yaml:"components,omitempty"`
 	// ownership_check
-	ResourceIDParam  string             `yaml:"resource_id_param,omitempty"`
-	UserIDField      string             `yaml:"user_id_field,omitempty"`
-	AllowAdmin       bool               `yaml:"allow_admin,omitempty"`
+	ResourceIDParam string `yaml:"resource_id_param,omitempty"`
+	UserIDField     string `yaml:"user_id_field,omitempty"`
+	AllowAdmin      bool   `yaml:"allow_admin,omitempty"`
 	// role_check
-	AllowedRoles     []string           `yaml:"allowed_roles,omitempty"`
+	AllowedRoles []string `yaml:"allowed_roles,omitempty"`
 	// custom
-	Handler          string             `yaml:"handler,omitempty"`
+	Handler string `yaml:"handler,omitempty"`
 }
 
 // DefinitionClaim — one JWT claim.
 type DefinitionClaim struct {
-	Name           string `yaml:"name"`
-	Type           string `yaml:"type,omitempty"`
-	Required       bool   `yaml:"required,omitempty"`
-	PushToLocals   bool   `yaml:"push_to_locals,omitempty"`
-	Source         string `yaml:"source,omitempty"`
-	ConfigKey      string `yaml:"config_key,omitempty"`
-	LocalKey       string `yaml:"local_key,omitempty"`
+	Name         string `yaml:"name"`
+	Type         string `yaml:"type,omitempty"`
+	Required     bool   `yaml:"required,omitempty"`
+	PushToLocals bool   `yaml:"push_to_locals,omitempty"`
+	Source       string `yaml:"source,omitempty"`
+	ConfigKey    string `yaml:"config_key,omitempty"`
+	LocalKey     string `yaml:"local_key,omitempty"`
 }
 
 // RequiredHeader — one header to check (value omitted = any value).
@@ -176,22 +176,22 @@ type RequiredHeader struct {
 
 // Component — one component of a combined middleware.
 type Component struct {
-	Type            string             `yaml:"type"`
-	Header          string             `yaml:"header,omitempty"`
-	SecretKeyEnv    string             `yaml:"secret_key_env,omitempty"`
-	Algorithm       string             `yaml:"algorithm,omitempty"`
-	TimestampHeader string             `yaml:"timestamp_header,omitempty"`
-	TimestampWindow string             `yaml:"timestamp_window,omitempty"`
-	SignatureFields []string           `yaml:"signature_fields,omitempty"`
-	IsReference     bool               `yaml:"is_reference,omitempty"`
-	JWTName         string             `yaml:"jwt_name,omitempty"`
-	Name            string             `yaml:"name,omitempty"`
-	Scheme          string             `yaml:"scheme,omitempty"`
-	Endpoint        string             `yaml:"endpoint,omitempty"`
-	ExpiryHours     int                `yaml:"expiry_hours,omitempty"`
-	Middleware      []string           `yaml:"middleware,omitempty"`
-	Claims          []DefinitionClaim  `yaml:"claims,omitempty"`
-	ContextKey      string             `yaml:"context_key,omitempty"`
+	Type            string            `yaml:"type"`
+	Header          string            `yaml:"header,omitempty"`
+	SecretKeyEnv    string            `yaml:"secret_key_env,omitempty"`
+	Algorithm       string            `yaml:"algorithm,omitempty"`
+	TimestampHeader string            `yaml:"timestamp_header,omitempty"`
+	TimestampWindow string            `yaml:"timestamp_window,omitempty"`
+	SignatureFields []string          `yaml:"signature_fields,omitempty"`
+	IsReference     bool              `yaml:"is_reference,omitempty"`
+	JWTName         string            `yaml:"jwt_name,omitempty"`
+	Name            string            `yaml:"name,omitempty"`
+	Scheme          string            `yaml:"scheme,omitempty"`
+	Endpoint        string            `yaml:"endpoint,omitempty"`
+	ExpiryHours     int               `yaml:"expiry_hours,omitempty"`
+	Middleware      []string          `yaml:"middleware,omitempty"`
+	Claims          []DefinitionClaim `yaml:"claims,omitempty"`
+	ContextKey      string            `yaml:"context_key,omitempty"`
 }
 
 // validMWTypes — every type discriminator middleware.definitions accepts.

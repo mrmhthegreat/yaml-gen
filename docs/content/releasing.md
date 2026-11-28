@@ -1,4 +1,9 @@
-# CI, security and releases
+---
+title: Releases & CI
+description: How CI, security scanning and releases work.
+---
+
+# Releases & CI
 
 For maintainers. Everything below is configured in `.github/` and runs automatically.
 

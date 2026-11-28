@@ -7,10 +7,10 @@ import (
 
 func TestMiddlewareFuncName(t *testing.T) {
 	cases := map[string]string{
-		"api_auth":   "ApiAuthMiddleware",
-		"API_AUTH":   "ApiAuthMiddleware",
-		"web_auth":   "Web_authMiddleware",
-		"user_auth":  "User_authMiddleware",
+		"api_auth":    "ApiAuthMiddleware",
+		"API_AUTH":    "ApiAuthMiddleware",
+		"web_auth":    "Web_authMiddleware",
+		"user_auth":   "User_authMiddleware",
 		"super_admin": "Super_adminMiddleware",
 	}
 	for in, want := range cases {

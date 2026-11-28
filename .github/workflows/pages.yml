@@ -2,7 +2,11 @@ name: Docs
 on:
   push:
     branches: [main]
-    paths: ["docs/**", ".github/workflows/pages.yml"]
+    paths:
+      - "docs/**"
+      - "web/docs.html"
+      - "scripts/build-docs.py"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,8 +21,12 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install markdown pygments jinja2
+      - run: python scripts/build-docs.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
-        with: {path: docs}
+        with: {path: site}
       - id: deployment
         uses: actions/deploy-pages@v4

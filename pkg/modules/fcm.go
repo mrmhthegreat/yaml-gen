@@ -2,24 +2,24 @@ package modules
 
 // FCM — SECTION 10. Firebase Cloud Messaging push.
 type FCM struct {
-	Enabled           bool             `yaml:"enabled"`
-	CredentialsPathEnv string           `yaml:"credentials_path_env,omitempty"`
-	ProjectIDEnv       string           `yaml:"project_id_env,omitempty"`
-	SaveToDatabase    bool              `yaml:"save_to_database,omitempty"`
-	AdminTopicEnv     string            `yaml:"admin_topic_env,omitempty"`
-	WebDashboard      *WebDashboard     `yaml:"web_dashboard,omitempty"`
-	Controller        *FCMController    `yaml:"controller,omitempty"`
+	Enabled            bool           `yaml:"enabled"`
+	CredentialsPathEnv string         `yaml:"credentials_path_env,omitempty"`
+	ProjectIDEnv       string         `yaml:"project_id_env,omitempty"`
+	SaveToDatabase     bool           `yaml:"save_to_database,omitempty"`
+	AdminTopicEnv      string         `yaml:"admin_topic_env,omitempty"`
+	WebDashboard       *WebDashboard  `yaml:"web_dashboard,omitempty"`
+	Controller         *FCMController `yaml:"controller,omitempty"`
 }
 
 // FCMController — REST endpoints for FCM.
 type FCMController struct {
-	Enabled          bool                `yaml:"enabled,omitempty"`
-	AutoGenerateAll  bool                `yaml:"auto_generate_all,omitempty"`
-	Middleware        []string            `yaml:"middleware,omitempty"`
-	BasePath         string               `yaml:"base_path,omitempty"`
-	SendFCM           IMAPEndpoint        `yaml:"SendFCM,omitempty"`
-	SubscribeToTopic  IMAPEndpoint        `yaml:"SubscribeToTopic,omitempty"`
-	GetUsersWithTokens *IMAPEndpoint      `yaml:"GetUsersWithTokens,omitempty"`
+	Enabled            bool          `yaml:"enabled,omitempty"`
+	AutoGenerateAll    bool          `yaml:"auto_generate_all,omitempty"`
+	Middleware         []string      `yaml:"middleware,omitempty"`
+	BasePath           string        `yaml:"base_path,omitempty"`
+	SendFCM            IMAPEndpoint  `yaml:"SendFCM,omitempty"`
+	SubscribeToTopic   IMAPEndpoint  `yaml:"SubscribeToTopic,omitempty"`
+	GetUsersWithTokens *IMAPEndpoint `yaml:"GetUsersWithTokens,omitempty"`
 }
 
 // Validate — FCM prerequisites (SECTION 10).

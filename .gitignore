@@ -4,3 +4,4 @@ coverage.out
 dist/
 .DS_Store
 .sh
+site/
