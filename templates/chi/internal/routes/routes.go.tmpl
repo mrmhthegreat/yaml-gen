@@ -1,0 +1,137 @@
+
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+{{- $ctx := . -}}
+{{- $rm := .Routes -}}
+{{- $rbacSuffix := "" -}}
+{{- if .RBACEnabled }}{{- $rbacSuffix = ", rbacSvc" -}}{{- end}}
+
+package routes
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+{{- if .WebSocketEnabled}}
+	wsbase "{{ $cfg.Project.Module }}/internal/websocket"
+	"github.com/gorilla/websocket"
+{{- end}}
+
+	"{{ $cfg.Project.Module }}/internal/api/handlers"
+{{- if .TemplateEngineEnabled }}
+	webauth "{{ $cfg.Project.Module }}/internal/web/auth"
+	dashboard "{{ $cfg.Project.Module }}/internal/web/dashboard"
+{{- end }}
+	mw "{{ $cfg.Project.Module }}/internal/api/middleware"
+	repopkg "{{ $paths.Repository }}"
+	"{{ $paths.Config }}"
+{{- if .RBACEnabled}}
+	rbacpkg "{{ $paths.RBAC }}"
+{{- end}}
+)
+
+func SetupRoutes(
+	app chi.Router,
+	dbconn *repopkg.Store,
+	cfg *config.Config,
+{{- if .RBACEnabled}}
+	rbacSvc *rbacpkg.RBACService,
+{{- end}}
+) {
+{{- if .RBACEnabled}}
+	mw.RBACService = rbacSvc
+{{- end}}
+	// the sqlc store for middleware (ApiAuth, RBAC checks, ...), assigned once like RBACService
+	mw.Store = dbconn
+	mw.SetupGlobalMiddleware(app)
+{{- if .ObservabilityEnabled }}
+	// idempotency / cache / circuit breakers: after the global middleware, before the routes
+	mw.SetupObservabilityLate(app)
+{{- end }}
+	setupAPIRoutes(app, dbconn, cfg{{ if .RBACEnabled}}, rbacSvc{{end}})
+{{- if .WebSocketEnabled}}
+	setupWebSocketRoutes(app, cfg)
+{{- end}}
+{{- if .PaymentEnabled}}
+	setupPaymentRoutes(app, cfg)
+{{- end}}
+	_ = dbconn
+}
+
+func chiPathParams(routePath string) string {
+	out := ""
+	i := 0
+	for i < len(routePath) {
+		if routePath[i] == ':' {
+			// Read until the next non-alphanumeric/_ char.
+			j := i + 1
+			for j < len(routePath) && (routePath[j] == '_' ||
+				(routePath[j] >= 'a' && routePath[j] <= 'z') ||
+				(routePath[j] >= 'A' && routePath[j] <= 'Z') ||
+				(routePath[j] >= '0' && routePath[j] <= '9')) {
+				j++
+			}
+			if j > i+1 {
+				out += "{" + routePath[i+1:j] + "}"
+				i = j
+				continue
+			}
+		}
+		out += string(routePath[i])
+		i++
+	}
+	return out
+}
+
+func setupAPIRoutes(app chi.Router, dbconn *repopkg.Store, cfg *config.Config{{ if .RBACEnabled}}, rbacSvc *rbacpkg.RBACService{{end}}) {
+	// route paths below are absolute (/api/...), so no prefix mount here
+	app.Group(func(r chi.Router) {
+{{- range $cat, $grp := $rm.APIGrouped}}
+
+		// {{ $cat }} ({{ len $grp.Routes}} routes)
+		{
+{{- range $grp.Handlers}}
+			{{ .Var }} := {{ .Pkg }}.{{ .Call }}
+{{- end}}
+{{- range $grp.Routes}}
+			{{ if .Middleware }}r.With({{ route_mw .Middleware "mw" }}){{ else }}r{{ end }}.MethodFunc("{{ .Method}}", chiPathParams("{{ .Path}}"), {{ .HandlerVar}}.{{ .MethodName}})
+{{- end}}
+		}
+{{- end}}
+	})
+}
+
+{{- if .WebSocketEnabled}}
+
+func setupWebSocketRoutes(app chi.Router, cfg *config.Config) {
+	upgrader := websocket.Upgrader{
+		CheckOrigin: func(r *http.Request) bool { return true },
+	}
+	_ = upgrader
+	app.Route("/ws", func(r chi.Router) {
+		r.Get("/api", func(w http.ResponseWriter, r *http.Request) {
+			wsbase.UnifiedWebSocketHandler(w, r)
+		})
+	})
+}
+{{- end}}
+
+{{- if .PaymentEnabled}}
+
+// setupPaymentRoutes — Chi variant. Auto-wires the payment REST endpoints
+// on the controller's base path with the user's middleware list applied.
+// Webhook routes bypass auth (signature verification instead).
+func setupPaymentRoutes(app chi.Router, cfg *config.Config) {
+	payHandler := handlers.NewPaymentHandler(config.Store)
+
+	app.Route("{{ .PaymentControllerPath}}", func(r chi.Router) {
+{{- range $mw := .PaymentMiddleware }}
+		r.Use(mw.{{ mw_func $mw }}())
+{{- end}}
+		payHandler.RegisterRoutes(r)
+	})
+	app.Route("{{ .PaymentControllerPath}}/webhook", func(r chi.Router) {
+		payHandler.RegisterWebhookRoutes(r)
+	})
+}
+{{- end}}

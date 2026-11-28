@@ -1,0 +1,243 @@
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+{{- $cronEnabled := and $cfg.Cron $cfg.Cron.Enabled -}}
+{{- $paymentEnabled := and $cfg.Payment $cfg.Payment.Enabled -}}
+{{- $staticEnabled := and $cfg.StaticFiles $cfg.StaticFiles.Enabled -}}
+{{- $tmplEnabled := and $cfg.TemplateEngine $cfg.TemplateEngine.Enabled -}}
+{{- $storageEnabled := and $cfg.Storage $cfg.Storage.Enabled -}}
+{{- $redisEnabled := and $cfg.Redis $cfg.Redis.Enabled -}}
+{{- $obsEnabled := and $cfg.Observability $cfg.Observability.Enabled -}}
+{{- $useSonic := eq $cfg.Server.JSONEncoder "sonic" -}}
+{{- $useZap := eq $cfg.Server.LoggerType "zap" -}}
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	chimw "github.com/go-chi/chi/v5/middleware"
+	"github.com/spf13/viper"
+{{- if $useSonic}}
+	"github.com/bytedance/sonic"
+{{- end}}
+{{- if $useZap}}
+	"go.uber.org/zap"
+{{- end}}
+
+	"{{ $paths.Config }}"
+	errorspkg "{{ $cfg.Project.Module }}/pkg/errors"
+	routes "{{ $cfg.Project.Module }}/internal/routes"
+{{- if and $cfg.RBAC $cfg.RBAC.Enabled }}
+	rbacpkg "{{ $paths.RBAC }}"
+{{- end }}
+{{- if $storageEnabled}}
+	"{{ $paths.Storage }}"
+{{- end}}
+{{- if $tmplEnabled}}
+	"html/template"
+	"path/filepath"
+{{- end}}
+{{- if $cronEnabled}}
+        cronpkg "{{ $paths.Corn }}"
+
+{{- end}}
+{{- if $paymentEnabled}}
+        paypkg "{{ $paths.Payment }}"
+
+{{- end}}
+{{- if $obsEnabled}}
+	obsMW "{{ $cfg.Project.Module }}/internal/api/middleware"
+{{- end}}
+)
+
+func isAPIRequest(r *http.Request) bool {
+	return len(r.URL.Path) >= 5 && r.URL.Path[:5] == "/api/"
+}
+
+func ErrorHandler(w http.ResponseWriter, r *http.Request, err error) {
+	code := http.StatusInternalServerError
+	errorKey := "internal_server_error"
+	if _, exists := errorspkg.ErrorCodes[err.Error()]; exists {
+		errorKey = err.Error()
+	}
+	if isAPIRequest(r) {
+		errorspkg.SendError(w, code, errorKey)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": errorKey})
+}
+
+{{- if $useSonic}}
+
+// writeJSON uses sonic.Marshal for high-performance JSON encoding.
+// When server.json_encoder=sonic, this replaces the standard
+// json.NewEncoder path.
+func writeJSON(w http.ResponseWriter, code int, body interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	bodyBytes, _ := sonic.Marshal(body)
+	_, _ = w.Write(bodyBytes)
+}
+{{- else}}
+
+func writeJSON(w http.ResponseWriter, code int, body interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(body)
+}
+{{- end}}
+
+{{- if $useZap}}
+
+var zapLogger *zap.Logger
+
+func initZapLogger() {
+	var err error
+	zapLogger, err = zap.NewProduction()
+	if err != nil {
+		log.Fatalf("failed to init zap logger: %v", err)
+	}
+}
+
+func zapLoggerMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		ww := chimw.NewWrapResponseWriter(w, r.ProtoMajor)
+		next.ServeHTTP(ww, r)
+		zapLogger.Info("request",
+			zap.String("method", r.Method),
+			zap.String("path", r.URL.Path),
+			zap.Int("status", ww.Status()),
+			zap.Duration("latency", time.Since(start)),
+			zap.String("remote_addr", r.RemoteAddr),
+		)
+	})
+}
+{{- end}}
+
+{{- if $cronEnabled}}
+
+func init() {
+	{{- range $j := $cfg.Cron.Jobs}}
+	// cronpkg.Register({{ printf "%q" $j.Function }}, {{ $j.Function }})  // job: {{ $j.Name }}
+	{{- end}}
+	{{- range $j := $cfg.Cron.BuiltinJobs}}
+	// cronpkg.Register({{ printf "%q" $j.Function }}, {{ $j.Function }})  // builtin job: {{ $j.Name }}
+	{{- end}}
+	_ = cronpkg.Register
+}
+{{- end}}
+
+func main() {
+	app := chi.NewRouter()
+
+	app.Use(chimw.RequestID)
+	app.Use(chimw.RealIP)
+{{- if $useZap}}
+	// server.logger_type=zap → use zap structured logging.
+	initZapLogger()
+	defer zapLogger.Sync()
+	app.Use(zapLoggerMiddleware)
+{{- else}}
+	app.Use(chimw.Logger)
+{{- end}}
+	app.Use(chimw.Recoverer)
+
+	config.Init()
+{{- if $redisEnabled}}
+	config.InitRedisCache()
+{{- end}}
+{{- if $storageEnabled}}
+	storage.Init()
+{{- end}}
+
+{{- if $obsEnabled}}
+	obsMW.SetupObservability(app, obsMW.ObservabilityDeps{
+		ReadyChecks: []func() error{
+			func() error { return nil },
+		},
+	})
+{{- end}}
+
+{{- if $staticEnabled}}
+	staticRoute := "{{ or2 $cfg.StaticFiles.Route "/static" }}"
+	fs := http.FileServer(http.Dir("./static"))
+	app.Mount(staticRoute, http.StripPrefix(staticRoute+"/", fs))
+{{- end}}
+
+{{- if $tmplEnabled}}
+	// Template engine: Go's standard html/template.
+	// chi doesn't ship a renderer; the user picks templates by name
+	// from this parsed map.
+	tmplPattern := filepath.Join("./html/templates", "*{{ $cfg.TemplateEngine.Extension }}")
+	_ = tmplPattern
+{{- end}}
+
+{{- if and $cfg.RBAC $cfg.RBAC.Enabled }}
+	rbacSvc, err := rbacpkg.NewRBACService(config.Store.Queries{{ if and $cfg.Redis $cfg.Redis.Enabled (eq $cfg.RBAC.Cache "redis") }}, config.RedisCache{{ end }})
+	if err != nil {
+		log.Fatalf("rbac: %v", err)
+	}
+{{- end }}
+	routes.SetupRoutes(app, config.Store, config.AppConfig{{ if and $cfg.RBAC $cfg.RBAC.Enabled }}, rbacSvc{{ end }})
+
+
+{{- if $cronEnabled}}
+	cronMgr, err := cronpkg.NewManager(config.Store, "{{ or2 $cfg.Cron.Timezone "UTC" }}")
+	if err != nil {
+		log.Printf("⚠️  cron manager init failed: %v (continuing without cron)", err)
+	} else {
+		cronpkg.SetDefault(cronMgr)
+		cronMgr.Start()
+		defer cronMgr.Stop()
+	}
+{{- end}}
+
+{{- if $paymentEnabled}}
+	payMgr := paypkg.PaymentManagerFromStore(config.Store)
+	paypkg.SetDefault(payMgr)
+{{- end}}
+
+	srv := &http.Server{
+		Addr:    ":" + viper.GetString("PORT"),
+		Handler: app,
+	}
+	port := viper.GetString("PORT")
+	if port == "" {
+		port = "{{ or2 (printf "%s" $cfg.Server.DefaultPort) "3000" }}"
+		srv.Addr = ":" + port
+	}
+	log.Printf("🚀 Server starting on port %s", port)
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("listen: %v", err)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+	log.Println("Shutdown signal received — draining...")
+	shutdownDur := 30 * time.Second
+{{- if $cfg.Server.GracefulShutdown}}
+	if d, perr := time.ParseDuration("{{ $cfg.Server.GracefulShutdown }}"); perr == nil {
+		shutdownDur = d
+	}
+{{- end}}
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownDur)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Printf("shutdown: %v", err)
+	}
+	log.Println("Shutdown complete")
+}

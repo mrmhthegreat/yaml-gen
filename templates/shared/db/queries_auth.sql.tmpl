@@ -1,0 +1,62 @@
+{{- $auth := .Auth -}}
+{{- $um := .UserModel -}}
+{{- $table := quote_ident $um.TableName -}}
+{{- if and $auth.Enabled $um -}}
+-- name: AuthGetUserByID :one
+SELECT * FROM {{ $table }} WHERE id = $1;
+
+{{- range $rf := $auth.Identifier.RegisterFields -}}
+{{- if and $rf.Unique (ne $rf.RepositoryCheck nil) (not $rf.FileUpload) }}
+-- name: Auth{{ $rf.RepositoryCheck }} :one
+SELECT * FROM {{ $table }} WHERE {{ $rf.Field }} = $1;
+
+{{- end }}
+{{- end }}
+{{- range $lm := $auth.Identifier.LoginMethods -}}
+{{- if and $lm.Enabled (ne $lm.RepositoryMethod "") }}
+-- name: Auth{{ $lm.RepositoryMethod }} :one
+SELECT * FROM {{ $table }}
+WHERE {{- if or (eq $lm.Field "email_or_username") (eq $lm.Field "username_or_email") }} LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1)
+{{- else if or (eq $lm.Field "email") (eq $lm.Field "username") }} LOWER({{ $lm.Field }}) = LOWER($1)
+{{- else }} {{ $lm.Field }} = $1
+{{- end }};
+
+{{- end }}
+{{- end }}
+
+{{- if .AuthCreate.Cols }}
+-- name: {{ .AuthCreate.Query }} :one
+INSERT INTO {{ $table }} ({{ range $i, $c := .AuthCreate.Cols }}{{ if $i }}, {{ end }}{{ $c.Column }}{{ end }})
+VALUES ({{ range $i, $c := .AuthCreate.Cols }}{{ if $i }}, {{ end }}{{ $c.Expr }}{{ end }})
+RETURNING *;
+
+{{- end }}
+{{- range $name, $spec := .SocialCreate }}
+-- name: {{ $spec.Query }} :one
+INSERT INTO {{ $table }} ({{ range $i, $c := $spec.Cols }}{{ if $i }}, {{ end }}{{ $c.Column }}{{ end }})
+VALUES ({{ range $i, $c := $spec.Cols }}{{ if $i }}, {{ end }}{{ $c.Expr }}{{ end }})
+RETURNING *;
+
+{{- end }}
+{{- range $name, $l := .SocialLookup }}
+-- name: {{ $l.Query }} :one
+SELECT * FROM {{ $table }} WHERE {{ $l.Column }} = $1;
+
+{{- end }}
+{{- $fg := $auth.EmailPassword.ForgotPassword -}}
+{{- if $fg.Enabled }}
+-- name: Auth{{ $fg.RepositoryMethod }} :one
+SELECT * FROM {{ $table }}
+WHERE {{- if eq $fg.IdentifierField "email_or_username" }} LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1)
+{{- else }} LOWER({{ $fg.IdentifierField }}) = LOWER($1)
+{{- end }};
+
+{{- end }}
+{{- if $auth.EmailVerification.Enabled }}
+-- name: AuthSetVerified :exec
+UPDATE {{ $table }} SET verified = sqlc.arg('verified') WHERE LOWER(email) = LOWER(sqlc.arg('email'));
+
+{{- end }}
+-- name: AuthSetPassword :exec
+UPDATE {{ $table }} SET password = sqlc.arg('password') WHERE id = sqlc.arg('id');
+{{- end }}

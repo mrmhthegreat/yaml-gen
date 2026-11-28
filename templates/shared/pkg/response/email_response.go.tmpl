@@ -1,0 +1,93 @@
+
+{{- if .IMAP.Enabled -}}
+{{- $T := .Table -}}
+{{- $cols := $T.SQLColumns -}}
+{{- $paths := .Paths -}}
+
+package response
+
+import (
+{{- if hasColumnKind $cols "json_raw" }}
+	"encoding/json"
+{{- end }}
+	"time"
+
+	"{{ $paths.DB }}"
+)
+
+const emailTimeLayout = "2006-01-02 15:04:05"
+
+// EmailResponse represents an email message in API responses.
+//
+// Same convention as the model response template: time fields become formatted strings,
+// jsonb fields (if any) pass through as json.RawMessage, nullable fields get ,omitempty.
+type EmailResponse struct {
+{{- range $cols }}
+{{- if eq .Kind "time" }}
+{{- if .Omitempty }}
+	{{ .Name }} *string `json:"{{ .Column }},omitempty"`
+{{- else }}
+	{{ .Name }} string `json:"{{ .Column }}"`
+{{- end }}
+{{- else }}
+	{{ .Name }} {{ .ResponseType }} `json:"{{ .Column }}{{- if .Omitempty }},omitempty{{- end }}"`
+{{- end }}
+{{- end }}
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// EmailListData is a paginated page of emails.
+type EmailListData struct {
+	Emails     []EmailResponse `json:"emails"`
+	TotalCount int64           `json:"total_count"`
+	Offset     int             `json:"offset"`
+	Limit      int             `json:"limit"`
+}
+
+// ToEmailResponse converts a sqlc email row into a typed EmailResponse.
+//
+// Time fields are formatted with emailTimeLayout (nil *time.Time → nil *string).
+// JSONB fields are passed through as json.RawMessage — already valid JSON.
+func ToEmailResponse(m db.EmailMessage) EmailResponse {
+	out := EmailResponse{
+{{- range $cols }}
+{{- if eq .Kind "time" }}
+{{- if not .Omitempty }}
+		{{ .Name }}: m.{{ .Name }}.Format(emailTimeLayout),
+{{- end }}
+{{- else }}
+		{{ .Name }}: m.{{ .Name }},
+{{- end }}
+{{- end }}
+		CreatedAt: m.CreatedAt.Format(emailTimeLayout),
+		UpdatedAt: m.UpdatedAt.Format(emailTimeLayout),
+	}
+{{- range $cols }}
+{{- if and (eq .Kind "time") .Omitempty }}
+	if m.{{ .Name }} != nil {
+		s := m.{{ .Name }}.Format(emailTimeLayout)
+		out.{{ .Name }} = &s
+	}
+{{- end }}
+{{- end }}
+	return out
+}
+
+// ConvertToEmailResponse is the pointer form of ToEmailResponse (nil gives the zero value).
+func ConvertToEmailResponse(m *db.EmailMessage) EmailResponse {
+	if m == nil {
+		return EmailResponse{}
+	}
+	return ToEmailResponse(*m)
+}
+
+// ConvertToEmailListResponses converts email rows.
+func ConvertToEmailListResponses(ms []db.EmailMessage) []EmailResponse {
+	resps := make([]EmailResponse, len(ms))
+	for i := range ms {
+		resps[i] = ConvertToEmailResponse(&ms[i])
+	}
+	return resps
+}
+{{- end }}

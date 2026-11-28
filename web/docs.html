@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>yaml-gen Documentation</title>
+<style>
+:root{
+  --bg:#0f1117;--bg2:#161b22;--bg3:#1e2430;--bg4:#252d3a;
+  --border:#2a3441;--border2:#3a4555;
+  --text:#e2e8f0;--text2:#94a3b8;--text3:#64748b;
+  --accent:#6366f1;--accent2:#818cf8;--accent-bg:rgba(99,102,241,0.12);
+  --green:#10b981;--green-bg:rgba(16,185,129,0.12);
+  --amber:#f59e0b;--amber-bg:rgba(245,158,11,0.12);
+  --red:#ef4444;--red-bg:rgba(239,68,68,0.12);
+  --blue:#3b82f6;--blue-bg:rgba(59,130,246,0.12);
+  --radius:6px;--radius2:10px;
+  --font:'JetBrains Mono','Fira Code',Consolas,monospace;
+  --sans:'Inter',system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.6;display:flex;height:100vh;overflow:hidden}
+#sidebar{width:260px;background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0;overflow-y:auto}
+#sidebar-header{padding:20px 16px;border-bottom:1px solid var(--border);flex-shrink:0}
+#sidebar-header h1{font-size:16px;font-weight:600;color:var(--accent2);margin-bottom:4px}
+#sidebar-header p{font-size:11px;color:var(--text3)}
+#sidebar-header a{display:inline-block;margin-top:8px;padding:4px 10px;background:var(--accent);color:#fff;text-decoration:none;border-radius:var(--radius);font-size:11px}
+.nav-group{padding:8px 0}
+.nav-label{padding:6px 14px 4px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--text3)}
+.nav-item{display:block;padding:6px 14px 6px 24px;color:var(--text2);text-decoration:none;font-size:12px;cursor:pointer;border-left:2px solid transparent;transition:all .12s}
+.nav-item:hover{background:var(--bg3);color:var(--text)}
+.nav-item.active{background:var(--accent-bg);color:var(--accent2);border-left-color:var(--accent)}
+#content{flex:1;overflow-y:auto;padding:32px 40px;max-width:900px}
+.module-docs h2{font-size:24px;font-weight:600;color:var(--text);margin-bottom:4px;padding-top:12px}
+.module-docs .subtitle{color:var(--text3);font-size:13px;margin-bottom:20px}
+.module-docs h3{font-size:14px;font-weight:600;color:var(--accent2);margin:20px 0 8px;text-transform:uppercase;letter-spacing:.05em}
+.fields-table{width:100%;border-collapse:collapse;margin:8px 0 16px;font-size:12px}
+.fields-table th{text-align:left;padding:8px 10px;background:var(--bg3);color:var(--text3);border-bottom:1px solid var(--border);font-weight:500;font-size:11px;text-transform:uppercase}
+.fields-table td{padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+.fields-table td.key{font-family:var(--font);color:var(--accent2);font-size:11px;white-space:nowrap}
+.fields-table td.default{font-family:var(--font);color:var(--text2);font-size:11px;white-space:nowrap}
+.fields-table td:last-child{text-align:center;white-space:nowrap}
+.badge{display:inline-block;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.badge.req{background:var(--red-bg);color:var(--red)}
+.badge.opt{background:var(--green-bg);color:var(--green)}
+.callout{padding:12px 16px;border-radius:0 var(--radius) var(--radius) 0;margin:12px 0;font-size:13px}
+.callout.warn{background:var(--amber-bg);border-left:3px solid var(--amber);color:var(--amber)}
+.callout.info{background:var(--blue-bg);border-left:3px solid var(--blue);color:var(--blue)}
+.callout ul{margin:6px 0 0 20px;padding:0}
+.callout li{margin:2px 0}
+pre.yaml{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px;overflow-x:auto;font-family:var(--font);font-size:11px;line-height:1.55;color:#a8d1f0;margin:8px 0 24px}
+.empty{color:var(--text3);font-size:13px;font-style:italic}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--text3)}
+</style>
+</head>
+<body>
+<div id="sidebar">
+    <div id="sidebar-header">
+        <h1>&#x2B21; yaml-gen Docs</h1>
+        <p>Master config reference</p>
+        <a href="/">&larr; Back to GUI</a>
+    </div>
+    <div class="nav-group"><div class="nav-label">Project</div><a class="nav-item" data-module="project" onclick="showModule('project')">Project</a><a class="nav-item" data-module="server" onclick="showModule('server')">Server</a></div><div class="nav-group"><div class="nav-label">Data</div><a class="nav-item" data-module="database" onclick="showModule('database')">Database</a><a class="nav-item" data-module="redis" onclick="showModule('redis')">Redis</a><a class="nav-item" data-module="session" onclick="showModule('session')">Session</a></div><div class="nav-group"><div class="nav-label">Auth & Security</div><a class="nav-item" data-module="authentication" onclick="showModule('authentication')">Authentication</a><a class="nav-item" data-module="rbac" onclick="showModule('rbac')">RBAC</a></div><div class="nav-group"><div class="nav-label">Middleware</div><a class="nav-item" data-module="middleware" onclick="showModule('middleware')">Middleware</a></div><div class="nav-group"><div class="nav-label">Backend modules</div><a class="nav-item" data-module="websocket" onclick="showModule('websocket')">WebSocket</a><a class="nav-item" data-module="chat" onclick="showModule('chat')">Chat</a><a class="nav-item" data-module="imap" onclick="showModule('imap')">IMAP</a><a class="nav-item" data-module="notifications" onclick="showModule('notifications')">Notifications</a><a class="nav-item" data-module="cron" onclick="showModule('cron')">Cron</a><a class="nav-item" data-module="payment" onclick="showModule('payment')">Payment</a><a class="nav-item" data-module="queue" onclick="showModule('queue')">Queue</a><a class="nav-item" data-module="webhooks" onclick="showModule('webhooks')">Webhooks</a><a class="nav-item" data-module="sse" onclick="showModule('sse')">SSE</a><a class="nav-item" data-module="email" onclick="showModule('email')">Email / SMTP</a><a class="nav-item" data-module="storage" onclick="showModule('storage')">File Storage</a><a class="nav-item" data-module="fcm" onclick="showModule('fcm')">FCM Push</a></div><div class="nav-group"><div class="nav-label">DevOps</div><a class="nav-item" data-module="observability" onclick="showModule('observability')">Observability</a><a class="nav-item" data-module="security" onclick="showModule('security')">Security</a><a class="nav-item" data-module="deployment" onclick="showModule('deployment')">Deployment</a><a class="nav-item" data-module="ci" onclick="showModule('ci')">CI/CD</a></div>
+</div>
+<div id="content">
+    <div class="module-docs" id="docs-project" style="display:none">
+        <h2>Project</h2>
+        <p class="subtitle">Top-level project metadata + the framework switch (the most impactful single toggle in the entire config)</p>
+        <h3>Overview</h3>
+        <p>The project section defines the Go module path, the user model name, the output directory, and — most importantly — the framework switch (fiber/gin/chi). The framework switch is the DYNAMIC TOGGLE that controls which template variant the generator renders: <code>templates/</code> (fiber, default) vs <code>templates/gin/</code> vs <code>templates/chi/</code>.</p>
+        
+        <h3>Required fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">project.module</td><td class="default">&mdash;</td><td>Go module path (e.g. <code>github.com/username/app</code>). Used in go.mod + every internal import.</td><td><span class="badge req">Required</span></td></tr><tr><td class="key">project.user_model_name</td><td class="default">&mdash;</td><td>Name of the model that holds users (typically <code>User</code>). Must match a model in <code>models:</code>.</td><td><span class="badge req">Required</span></td></tr></tbody></table>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">project.framework</td><td class="default">fiber</td><td>DYNAMIC SWITCH — <code>fiber</code> (default) / <code>gin</code> / <code>chi</code>. The generator looks up <code>templates/&lt;framework&gt;/&lt;path&gt;</code> first; falls back to <code>templates/&lt;path&gt;</code>.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">project.dir</td><td class="default">''</td><td>Output sub-directory. All generated files land under <code>&lt;output&gt;/&lt;dir&gt;/</code>. Set to <code>backend</code> for a monorepo layout.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">project.structure.use_internal</td><td class="default">true</td><td>Emit the <code>internal/</code> directory (handlers, routes, middleware, websocket, web).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">project.structure.use_pkg</td><td class="default">true</td><td>Emit the <code>pkg/</code> directory (auth, dto, email, errors, fcm, i18n, jwt, notification, rbac, response, storage, utils).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">project.structure.use_cmd</td><td class="default">true</td><td>Emit the <code>cmd/&lt;cmd_name&gt;/main.go</code> entrypoint.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">project.structure.cmd_name</td><td class="default">server</td><td>Sub-directory name under <code>cmd/</code>.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>go.mod</li><li>cmd/&lt;cmd_name&gt;/main.go</li><li>config/config.go</li><li>config/database.go</li><li>config/redis.go</li><li>README.md</li><li>.gitignore</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">project:
+  module: github.com/username/my_api
+  user_model_name: User
+  framework: fiber    # fiber | gin | chi  ← THE DYNAMIC SWITCH
+  dir: backend        # output sub-dir
+  structure:
+    use_internal: true
+    use_pkg: true
+    use_cmd: true
+    cmd_name: server</pre>
+    </div><div class="module-docs" id="docs-server" style="display:none">
+        <h2>Server</h2>
+        <p class="subtitle">HTTP server config — port, timeouts, body limit, JSON encoder, logger type</p>
+        <h3>Overview</h3>
+        <p>The server section configures the HTTP server. The <code>json_encoder</code> + <code>logger_type</code> fields are DYNAMIC SWITCHES — empty string uses the Go stdlib; <code>sonic</code> switches to bytedance/sonic (faster JSON); <code>zap</code> switches to uber/zap (structured logging).</p>
+        
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">server.port</td><td class="default">3000</td><td>HTTP port.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">server.body_limit</td><td class="default">50 * 1024 * 1024</td><td>Max request body size (Go expression).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">server.read_timeout</td><td class="default">10 * time.Second</td><td>Read timeout.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">server.write_timeout</td><td class="default">10 * time.Second</td><td>Write timeout.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">server.json_encoder</td><td class="default">''</td><td>DYNAMIC SWITCH — <code>''</code> uses stdlib encoding/json; <code>sonic</code> switches to bytedance/sonic.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">server.logger_type</td><td class="default">''</td><td>DYNAMIC SWITCH — <code>''</code> uses stdlib log; <code>zap</code> switches to uber/zap.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>cmd/&lt;cmd_name&gt;/main.go (with the chosen JSON encoder + logger wired in)</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">server:
+  port: "3000"
+  body_limit: 50 * 1024 * 1024
+  read_timeout: 10 * time.Second
+  write_timeout: 10 * time.Second
+  json_encoder: sonic    # "" | sonic
+  logger_type: zap       # "" | zap</pre>
+    </div><div class="module-docs" id="docs-database" style="display:none">
+        <h2>Database</h2>
+        <p class="subtitle">PostgreSQL connection config (sqlc — NOT GORM). Driver is fixed at postgres.</p>
+        <h3>Overview</h3>
+        <p>The generator emits <strong>sqlc</strong> queries + a <code>*repopkg.Store</code> struct that wraps the sqlc-generated <code>Queries</code>. The handler templates call <code>h.Store.GetUser(ctx, db.GetUserParams{...})</code> — never <code>db.First(&user, id)</code>. Driver is fixed at <code>postgres</code> because sqlc only supports Postgres (the SQL templates use Postgres-specific syntax: BIGSERIAL, JSONB, ON CONFLICT, RETURNING).</p>
+        
+        <h3>Required fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">database.driver</td><td class="default">&mdash;</td><td>Must be <code>postgres</code> (sqlc only).</td><td><span class="badge req">Required</span></td></tr><tr><td class="key">database.host_env</td><td class="default">&mdash;</td><td>Env var name holding the DB host.</td><td><span class="badge req">Required</span></td></tr><tr><td class="key">database.port_env</td><td class="default">&mdash;</td><td>Env var name holding the DB port.</td><td><span class="badge req">Required</span></td></tr><tr><td class="key">database.name_env</td><td class="default">&mdash;</td><td>Env var name holding the DB name.</td><td><span class="badge req">Required</span></td></tr><tr><td class="key">database.user_env</td><td class="default">&mdash;</td><td>Env var name holding the DB user.</td><td><span class="badge req">Required</span></td></tr><tr><td class="key">database.password_env</td><td class="default">&mdash;</td><td>Env var name holding the DB password.</td><td><span class="badge req">Required</span></td></tr><tr><td class="key">database.ssl_mode_env</td><td class="default">&mdash;</td><td>Env var name holding the SSL mode.</td><td><span class="badge req">Required</span></td></tr></tbody></table>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">database.max_open_conns</td><td class="default">25</td><td>Connection pool: max open connections.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">database.max_idle_conns</td><td class="default">5</td><td>Connection pool: max idle connections.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">database.conn_max_lifetime</td><td class="default">5 * time.Minute</td><td>Connection pool: max lifetime per connection.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>internal/db/schema/&lt;model&gt;.sql</li><li>internal/db/queries/&lt;model&gt;.sql</li><li>internal/repository/store.go</li><li>sqlc.yaml</li><li>internal/types/types.go</li><li>config/database.go</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">database:
+  driver: postgres
+  host_env: DATABASE_HOST
+  port_env: DATABASE_PORT
+  name_env: DATABASE_NAME
+  user_env: DATABASE_USER
+  password_env: DATABASE_PASSWORD
+  ssl_mode_env: DATABASE_SSL_MODE
+  max_open_conns: 25
+  max_idle_conns: 5
+  conn_max_lifetime: 5 * time.Minute</pre>
+    </div><div class="module-docs" id="docs-redis" style="display:none">
+        <h2>Redis</h2>
+        <p class="subtitle">Redis cache + OTP storage. Optional — falls back to in-memory.</p>
+        <h3>Overview</h3>
+        <p>Redis is optional. When disabled, OTP codes are stored in a Go map (lost on restart); RBAC permission cache uses a sync.Map. Everything still works — just less durable.</p>
+        
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">redis.enabled</td><td class="default">true</td><td>When true: redis client wired into main.go; OTP cache + RBAC cache use Redis. When false: in-memory maps.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">redis.host_env</td><td class="default">REDIS_ADDR</td><td>Env var holding the Redis address.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">redis.password_env</td><td class="default">''</td><td>Env var holding the Redis password.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">redis.db_env</td><td class="default">''</td><td>Env var holding the Redis DB index.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">redis.pool_size</td><td class="default">20</td><td>Connection pool size.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">redis.min_idle_conns</td><td class="default">5</td><td>Min idle connections.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">redis.max_retries</td><td class="default">3</td><td>Max retries on transient failures.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>config/redis.go</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">redis:
+  enabled: true
+  host_env: REDIS_ADDR
+  password_env: REDIS_PASSWORD
+  db_env: REDIS_DB
+  pool_size: 20
+  min_idle_conns: 5
+  max_retries: 3</pre>
+    </div><div class="module-docs" id="docs-session" style="display:none">
+        <h2>Session</h2>
+        <p class="subtitle">Cookie-based session store — required by web_auth + social_auth endpoints</p>
+        <h3>Overview</h3>
+        <p>Session uses a cookie store. Required when <code>authentication.web_auth.enabled: true</code> or any social_auth endpoint with <code>endpoints.web</code>.</p>
+        <div class="callout warn"><strong>Prerequisites:</strong><ul><li>authentication.web_auth.enabled: true (ABORT otherwise)</li></ul></div>
+        <h3>Required fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">session.secret_key_env</td><td class="default">&mdash;</td><td>Env var holding the session signing secret.</td><td><span class="badge req">Required</span></td></tr></tbody></table>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">session.enabled</td><td class="default">true</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">session.cookies_secret_env</td><td class="default">''</td><td>Env var holding the cookie encryption secret.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">session.store_context_key</td><td class="default">session</td><td>Context key for the session store.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">session.expiration</td><td class="default">24 * time.Hour</td><td>Session lifetime.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">session.same_site</td><td class="default">Lax</td><td>SameSite attribute: Lax / Strict / None.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">session.cookie_http_only</td><td class="default">true</td><td>HTTP-only flag.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">session.cookie_secure</td><td class="default">false</td><td>Secure flag (HTTPS only).</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>middleware.go (SetupWebMiddleware with session store)</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">session:
+  enabled: true
+  secret_key_env: SESSION_SECRET
+  cookies_secret_env: COOKIES_SECRET
+  store_context_key: session
+  expiration: 24 * time.Hour
+  same_site: Lax
+  cookie_http_only: true
+  cookie_secure: false</pre>
+    </div><div class="module-docs" id="docs-authentication" style="display:none">
+        <h2>Authentication</h2>
+        <p class="subtitle">JWT + email/password + social auth (Google/Facebook) + email verification (OTP) + forgot/reset + web auth</p>
+        <h3>Overview</h3>
+        <p>The authentication section is the heart of the user-facing API. It supports JWT access tokens, email/password login (bcrypt), social OAuth2 (Google/Facebook), email verification (OTP at registration), forgot/reset password (OTP via email), refresh token rotation, and web (cookie-based) auth for the dashboard.</p>
+        <div class="callout warn"><strong>Prerequisites:</strong><ul><li>A User model must exist (name in project.user_model_name)</li><li>email_verification requires email.enabled</li><li>forgot_password requires email.enabled</li><li>web_auth requires session.enabled</li></ul></div>
+        <h3>Required fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">authentication.enabled</td><td class="default">&mdash;</td><td>Master switch.</td><td><span class="badge req">Required</span></td></tr><tr><td class="key">authentication.identifier.login_methods[]</td><td class="default">&mdash;</td><td>List of fields users can log in with (e.g. email, username). Each needs <code>repository_method</code>.</td><td><span class="badge req">Required</span></td></tr><tr><td class="key">authentication.identifier.register_fields[]</td><td class="default">&mdash;</td><td>Fields collected at registration (e.g. email, fullname, phone).</td><td><span class="badge req">Required</span></td></tr></tbody></table>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">authentication.jwt.enabled</td><td class="default">true</td><td>JWT access token support.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">authentication.jwt.algorithm</td><td class="default">HS256</td><td>HS256 / HS384 / HS512 / RS256 / RS384 / RS512.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">authentication.jwt.expiry_hours</td><td class="default">24</td><td>Access token lifetime.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">authentication.jwt.secret_key_env</td><td class="default">JWT_SECRET</td><td>Env var holding the JWT signing secret.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">authentication.email_password.enabled</td><td class="default">true</td><td>Email + password login (bcrypt).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">authentication.email_password.bcrypt_cost</td><td class="default">14</td><td>bcrypt cost factor (10–14 recommended).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">authentication.email_password.forgot_password.enabled</td><td class="default">false</td><td>Forgot-password flow (sends OTP email). Requires email.enabled.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">authentication.email_verification.enabled</td><td class="default">false</td><td>Email verification (sends OTP at registration). Requires email.enabled.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">authentication.email_verification.otp_length</td><td class="default">6</td><td>OTP digit count (4 or 6).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">authentication.email_verification.otp_expiry</td><td class="default">10m</td><td>Go duration string.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">authentication.social_auth.google.enabled</td><td class="default">false</td><td>Google OAuth2 login.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">authentication.social_auth.facebook.enabled</td><td class="default">false</td><td>Facebook OAuth2 login.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">authentication.refresh_token.enabled</td><td class="default">true</td><td>Refresh token rotation.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">authentication.refresh_token.expiry</td><td class="default">168h</td><td>Refresh token lifetime (7 days).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">authentication.web_auth.enabled</td><td class="default">false</td><td>Web (cookie-based) auth for the dashboard. Requires session.enabled.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>pkg/dto/auth_dto.go</li><li>internal/db/queries/auth.sql</li><li>pkg/auth/helpers.go</li><li>internal/api/handlers/auth.go</li><li>internal/api/handlers/social_auth.go (when social enabled)</li><li>internal/web/auth/web_auth_handler.go (when web_auth enabled)</li><li>html/templates/email/{verify_email,reset_password}.html (write-once)</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">authentication:
+  enabled: true
+  jwt:
+    enabled: true
+    algorithm: HS256
+    expiry_hours: 24
+    secret_key_env: JWT_SECRET
+  email_password:
+    enabled: true
+    bcrypt_cost: 14
+    forgot_password:
+      enabled: false
+  email_verification:
+    enabled: false
+    require_on_registration: false
+    otp_length: 6
+    otp_expiry: 10m
+  social_auth:
+    google:
+      enabled: false
+      client_id_env: GOOGLE_CLIENT_ID
+    facebook:
+      enabled: false
+      client_id_env: FACEBOOK_CLIENT_ID
+  refresh_token:
+    enabled: true
+    expiry: 168h
+  web_auth:
+    enabled: true</pre>
+    </div><div class="module-docs" id="docs-rbac" style="display:none">
+        <h2>RBAC</h2>
+        <p class="subtitle">Role-based access control — roles, permissions, cache, API controller, web dashboard</p>
+        <h3>Overview</h3>
+        <p>RBAC provides role-based permission checks. Each role has a list of permissions (dot-separated, e.g. <code>post.view</code>, <code>post.manage</code>). The <code>all_privileges</code> role bypasses all checks. Cache can be local (sync.Map) or Redis.</p>
+        <div class="callout warn"><strong>Prerequisites:</strong><ul><li>authentication.enabled: true (ABORT otherwise)</li></ul></div>
+        <h3>Required fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">rbac.default_role</td><td class="default">&mdash;</td><td>Role assigned to new users (e.g. user).</td><td><span class="badge req">Required</span></td></tr><tr><td class="key">rbac.all_privileges</td><td class="default">&mdash;</td><td>Super-admin role name (bypasses all checks; e.g. super_admin).</td><td><span class="badge req">Required</span></td></tr><tr><td class="key">rbac.model_field</td><td class="default">&mdash;</td><td>User model field holding the role (e.g. Role).</td><td><span class="badge req">Required</span></td></tr><tr><td class="key">rbac.roles[]</td><td class="default">&mdash;</td><td>List of role objects: {name, dashboard_path, permissions}.</td><td><span class="badge req">Required</span></td></tr></tbody></table>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">rbac.enabled</td><td class="default">false</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">rbac.service_name</td><td class="default">RBACService</td><td>Go struct name.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">rbac.cache</td><td class="default">local</td><td>Cache backend: local (sync.Map) or redis.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">rbac.controller.enabled</td><td class="default">true</td><td>REST API for managing roles + permissions.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">rbac.controller.base_path</td><td class="default">/api/rbac</td><td>REST base path.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">rbac.web_dashboard.enabled</td><td class="default">false</td><td>Admin UI for managing roles + permissions.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>internal/db/schema/schema_rbac.sql</li><li>internal/db/queries/rbac.sql</li><li>pkg/rbac/{helpers,service}.go</li><li>internal/api/handlers/rbac.go</li><li>internal/web/dashboard/rbac.go + html/templates/rbac/admin.html (when web_dashboard.enabled)</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">rbac:
+  enabled: true
+  default_role: user
+  all_privileges: super_admin
+  model_field: Role
+  cache: local
+  roles:
+    - name: admin
+      dashboard_path: /admin
+      permissions: [admin.view, admin.manage]
+    - name: user
+      dashboard_path: /dashboard
+      permissions: [dashboard.view]
+  controller:
+    enabled: true
+    base_path: /api/rbac
+  web_dashboard:
+    enabled: true</pre>
+    </div><div class="module-docs" id="docs-middleware" style="display:none">
+        <h2>Middleware</h2>
+        <p class="subtitle">CORS, CSRF, rate-limit, compression, logging, maintenance, RBAC, web_auth, + named definitions</p>
+        <h3>Overview</h3>
+        <p>The middleware section configures built-in middleware (cors, csrf, rate_limit, compression, logging, maintenance, rbac, dashboard, web_auth) + named reusable definitions (jwt, api_key, session, rate_limit, header_check, combined, custom).</p>
+        <div class="callout warn"><strong>Prerequisites:</strong><ul><li>authentication.enabled: true (for rbac + web_auth middleware)</li></ul></div>
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">middleware.cors.enabled</td><td class="default">true</td><td>CORS support.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">middleware.cors.allow_origins</td><td class="default">*</td><td>Comma-separated origins (or *). NOTE: allow_credentials=true is incompatible with allow_origins=* (browsers reject).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">middleware.cors.allow_credentials</td><td class="default">false</td><td>Allow credentials. Must be false when allow_origins=*.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">middleware.csrf.enabled</td><td class="default">true</td><td>Double-submit-cookie CSRF protection.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">middleware.rate_limit.enabled</td><td class="default">true</td><td>Per-IP rate limiter.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">middleware.compression.enabled</td><td class="default">true</td><td>gzip/deflate response compression.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">middleware.logging.enabled</td><td class="default">true</td><td>Request logging.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">middleware.maintenance.enabled</td><td class="default">false</td><td>Maintenance mode (503 + redirect to /under-maintenance).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">middleware.definitions[]</td><td class="default">[]</td><td>Named reusable middleware: {name, type: jwt|api_key|session|rate_limit|header_check|combined|custom, ...}.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>internal/api/middleware/middleware.go</li><li>html/templates/errors/maintenance.html (when maintenance.enabled)</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">middleware:
+  cors:
+    enabled: true
+    allow_origins: "*"
+    allow_credentials: false
+  csrf:
+    enabled: true
+    header: X-CSRFToken
+  rate_limit:
+    enabled: true
+  compression:
+    enabled: true
+    level: best_speed
+  logging:
+    enabled: true
+    log_body: false
+  maintenance:
+    enabled: false
+  rbac:
+    enabled: true
+  dashboard:
+    enabled: true
+  web_auth:
+    enabled: true
+  definitions: []</pre>
+    </div><div class="module-docs" id="docs-websocket" style="display:none">
+        <h2>WebSocket</h2>
+        <p class="subtitle">Real-time hub — pools, channels, events, presence, rooms</p>
+        <h3>Overview</h3>
+        <p>WebSocket provides real-time bidirectional communication. The hub manages pools (per-user/room/connection message routing), channels (broadcast fan-out), events (named message types), presence (online/offline tracking), and rooms (joinable groups).</p>
+        <div class="callout warn"><strong>Prerequisites:</strong><ul><li>authentication.enabled: true</li></ul></div>
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">websocket.enabled</td><td class="default">false</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">websocket.path</td><td class="default">/ws</td><td>WebSocket endpoint path.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">websocket.handler_type</td><td class="default">dedicated</td><td>dedicated (separate handlers) or unified (ws inside an existing controller).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">websocket.authentication.method</td><td class="default">jwt</td><td>Auth method: jwt / session / none.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">websocket.connection.read_buffer_size</td><td class="default">1024</td><td>Read buffer size in bytes.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">websocket.connection.write_buffer_size</td><td class="default">1024</td><td>Write buffer size in bytes.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">websocket.connection.ping_period</td><td class="default">54</td><td>Ping period in seconds.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">websocket.presence.enabled</td><td class="default">false</td><td>Track online/offline status.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">websocket.hub.pools[]</td><td class="default">[]</td><td>Pool definitions: {name, key_by: connection|user_id|room_id, enabled, description}.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">websocket.hub.channels[]</td><td class="default">[]</td><td>Channel definitions: {name, buffer_size, drop_on_full, enabled}.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">websocket.events[]</td><td class="default">[]</td><td>Event definitions: {name, handler_type: chat_message|custom, broadcast_to, persist, requires_auth, rate_limit}.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">websocket.rooms.enabled</td><td class="default">false</td><td>Room support.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>internal/websocket/{base,hub,handlers}.go</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">websocket:
+  enabled: true
+  path: /ws
+  handler_type: unified
+  authentication:
+    method: jwt
+    jwt:
+      secret_key_env: JWT_SECRET
+      algorithm: HS256
+  connection:
+    read_buffer_size: 1024
+    write_buffer_size: 1024
+    ping_period: 54
+    max_message_size: 512
+  presence:
+    enabled: true
+  hub:
+    pools:
+      - name: admin_pool
+        key_by: user_id
+        enabled: true
+    channels:
+      - name: notify
+        buffer_size: 100
+        drop_on_full: true
+        enabled: true
+  events:
+    - name: chat_message
+      handler_type: chat_message
+      broadcast_to: [admin_pool]
+      persist: true
+      requires_auth: true</pre>
+    </div><div class="module-docs" id="docs-chat" style="display:none">
+        <h2>Chat</h2>
+        <p class="subtitle">Admin-to-user + user-to-user chat with WebSocket real-time + DB-backed conversations</p>
+        <h3>Overview</h3>
+        <p>Chat provides a full messaging system with conversations + messages stored in the database. Supports admin-to-user (support mode) and user-to-user messaging. When realtime_enabled, messages are delivered via WebSocket.</p>
+        <div class="callout warn"><strong>Prerequisites:</strong><ul><li>authentication.enabled: true</li></ul></div>
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">chat.enabled</td><td class="default">false</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">chat.storage</td><td class="default">database</td><td>Storage backend (only database supported).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">chat.modes.support</td><td class="default">false</td><td>Admin → user support chat. Requires rbac + realtime_enabled.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">chat.modes.user_to_user</td><td class="default">false</td><td>User → user direct messaging.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">chat.realtime_enabled</td><td class="default">false</td><td>WebSocket real-time delivery. Requires websocket.enabled.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">chat.typing_indicators</td><td class="default">false</td><td>Show typing indicators.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">chat.models.conversation</td><td class="default">conversations</td><td>Conversation table name.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">chat.models.message</td><td class="default">messages</td><td>Message table name.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">chat.controller.enabled</td><td class="default">true</td><td>REST API for conversations + messages.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">chat.controller.base_path</td><td class="default">/api/chat</td><td>REST base path.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">chat.web_dashboard.enabled</td><td class="default">false</td><td>Admin chat UI.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>internal/db/schema/schema_chat.sql</li><li>internal/db/queries/chat.sql</li><li>pkg/{dto/chat_dto,response/chat_response}.go</li><li>internal/api/handlers/chat.go</li><li>internal/web/dashboard/web_chat_handler.go + html/templates/chat/admin.html (when web_dashboard.enabled)</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">chat:
+  enabled: true
+  storage: database
+  modes:
+    support: true
+    user_to_user: false
+  realtime_enabled: true
+  typing_indicators: true
+  models:
+    conversation: conversations
+    message: messages
+  controller:
+    enabled: true
+    base_path: /api/chat
+  web_dashboard:
+    enabled: true</pre>
+    </div><div class="module-docs" id="docs-imap" style="display:none">
+        <h2>IMAP</h2>
+        <p class="subtitle">Incoming email fetch service + REST API + admin UI</p>
+        <h3>Overview</h3>
+        <p>IMAP pulls incoming emails from an IMAP mailbox into the local DB, then exposes them via REST + an admin UI. Supports inbox/sent/starred/important views, compose (via SMTP), search, bulk actions.</p>
+        <div class="callout warn"><strong>Prerequisites:</strong><ul><li>authentication.enabled: true</li><li>email.enabled: true (for the compose path)</li></ul></div>
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">imap.enabled</td><td class="default">false</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">imap.host_env</td><td class="default">IMAP_HOST</td><td>Env var for IMAP host.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">imap.port_env</td><td class="default">IMAP_PORT</td><td>Env var for IMAP port (typically 993 for SSL).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">imap.user_env</td><td class="default">IMAP_EMAIL</td><td>Env var for IMAP username.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">imap.password_env</td><td class="default">IMAP_PASSWORD</td><td>Env var for IMAP password.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">imap.use_ssl</td><td class="default">true</td><td>Use SSL.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">imap.mailbox</td><td class="default">INBOX</td><td>Mailbox to fetch from.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">imap.fetch_interval</td><td class="default">5m</td><td>Fetch interval.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">imap.mark_as_read</td><td class="default">true</td><td>Mark emails as read after fetching.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">imap.max_emails_per_fetch</td><td class="default">50</td><td>Max emails per fetch cycle.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">imap.fetch_sent</td><td class="default">true</td><td>Also fetch the Sent folder.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">imap.controller.enabled</td><td class="default">false</td><td>REST API.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">imap.web_dashboard.enabled</td><td class="default">false</td><td>Admin email UI.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>internal/db/schema/schema_email.sql</li><li>internal/db/queries/email.sql</li><li>pkg/email/{sendMail,service}.go</li><li>internal/api/handlers/email.go</li><li>internal/web/dashboard/email.go + html/templates/email/admin.html (when web_dashboard.enabled)</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">imap:
+  enabled: true
+  host_env: IMAP_HOST
+  port_env: IMAP_PORT
+  user_env: IMAP_EMAIL
+  password_env: IMAP_PASSWORD
+  use_ssl: true
+  mailbox: INBOX
+  fetch_interval: 5m
+  mark_as_read: true
+  max_emails_per_fetch: 50
+  fetch_sent: true
+  controller:
+    enabled: true
+  web_dashboard:
+    enabled: true</pre>
+    </div><div class="module-docs" id="docs-notifications" style="display:none">
+        <h2>Notifications</h2>
+        <p class="subtitle">In-app notifications + optional WebSocket channel + FCM push</p>
+        <h3>Overview</h3>
+        <p>Notifications provides a DB-backed notification system with optional real-time delivery via WebSocket + push delivery via FCM. Each notification has a user_id, title, body, read_at timestamp.</p>
+        <div class="callout warn"><strong>Prerequisites:</strong><ul><li>authentication.enabled: true</li><li>websocket.enabled: true (when notifications.websocket.enabled)</li><li>fcm.enabled: true (when notifications.push.enabled)</li></ul></div>
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">notifications.enabled</td><td class="default">false</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">notifications.model.timestamps</td><td class="default">true</td><td>Add created_at + updated_at to the notifications table.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">notifications.model.soft_delete</td><td class="default">true</td><td>Add deleted_at for soft-delete.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">notifications.controller.enabled</td><td class="default">true</td><td>REST API for listing + marking-read.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">notifications.controller.base_path</td><td class="default">/api/notifications</td><td>REST base path.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">notifications.websocket.enabled</td><td class="default">false</td><td>Real-time delivery via websocket. Requires websocket.enabled.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">notifications.push.enabled</td><td class="default">false</td><td>Push delivery via FCM. Requires fcm.enabled.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>internal/db/schema/schema_notification.sql</li><li>internal/db/queries/notification.sql</li><li>pkg/notification/notifier.go</li><li>internal/api/handlers/notification.go</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">notifications:
+  enabled: true
+  model:
+    timestamps: true
+    soft_delete: true
+  controller:
+    enabled: true
+    base_path: /api/notifications
+  websocket:
+    enabled: true
+    broadcast_to_user: true
+  push:
+    enabled: false</pre>
+    </div><div class="module-docs" id="docs-cron" style="display:none">
+        <h2>Cron</h2>
+        <p class="subtitle">Scheduled jobs — DYNAMIC (DB-backed, runtime-addable) OR FIXED (YAML-backed)</p>
+        <h3>Overview</h3>
+        <p>Cron provides scheduled job execution. DYNAMIC mode stores jobs in the database (runtime-addable via REST API). FIXED mode emits Go code for each job at generation time. The <code>dynamic</code> field is the DYNAMIC SWITCH between the two modes.</p>
+        
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">cron.enabled</td><td class="default">false</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">cron.dynamic</td><td class="default">false</td><td>DYNAMIC SWITCH — true = DB-backed (runtime-addable); false = YAML-backed (compile-time).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">cron.timezone</td><td class="default">UTC</td><td>Timezone for job scheduling.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">cron.builtin_jobs[]</td><td class="default">[]</td><td>Fixed-mode jobs: {name, schedule (cron syntax), handler (Go function name), enabled}.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">cron.jobs[]</td><td class="default">[]</td><td>Fixed-mode jobs (alias): {name, schedule, handler, run_on_startup, enabled}.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">cron.controller.enabled</td><td class="default">false</td><td>REST API for dynamic mode: list/add/delete/trigger jobs.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">cron.controller.base_path</td><td class="default">/api/cron</td><td>REST base path.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>backend/pkg/cron/{manager,store,registry,builtin_imap}.go</li><li>backend/internal/api/handlers/cron.go (when controller.enabled)</li><li>internal/db/{schema,queries}/cron_jobs.sql (when dynamic=true)</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">cron:
+  enabled: true
+  dynamic: true
+  timezone: UTC
+  builtin_jobs:
+    - name: cleanup_expired_sessions
+      schedule: "0 2 * * *"
+      handler: CleanupExpiredSessions
+      enabled: true
+  controller:
+    enabled: true
+    base_path: /api/cron</pre>
+    </div><div class="module-docs" id="docs-payment" style="display:none">
+        <h2>Payment</h2>
+        <p class="subtitle">Stripe + PayPal gateways (real SDKs — not mocks) + auto-wired manager</p>
+        <h3>Overview</h3>
+        <p>Payment provides a unified payment interface supporting Stripe + PayPal. Uses the OFFICIAL SDKs (stripe-go + paypal-sdk-go) — not mocks. The manager is auto-wired in main.go (init() blocks auto-queue providers).</p>
+        
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">payment.enabled</td><td class="default">false</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">payment.gateways.stripe.enabled</td><td class="default">false</td><td>Stripe gateway.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">payment.gateways.stripe.secret_key_env</td><td class="default">STRIPE_SECRET_KEY</td><td>Env var for Stripe secret key.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">payment.gateways.stripe.webhook_secret_env</td><td class="default">STRIPE_WEBHOOK_SECRET</td><td>Env var for Stripe webhook secret.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">payment.gateways.paypal.enabled</td><td class="default">false</td><td>PayPal gateway.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">payment.gateways.paypal.client_id_env</td><td class="default">PAYPAL_CLIENT_ID</td><td>Env var for PayPal client ID.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">payment.gateways.paypal.client_secret_env</td><td class="default">PAYPAL_CLIENT_SECRET</td><td>Env var for PayPal client secret.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">payment.gateways.paypal.environment</td><td class="default">sandbox</td><td>sandbox or live.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">payment.controller.enabled</td><td class="default">false</td><td>REST API: POST /intent, /confirm, /refund.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">payment.controller.base_path</td><td class="default">/api/payments</td><td>REST base path.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>backend/pkg/payment/{types,manager,stripe,paypal}.go</li><li>backend/internal/api/handlers/payment.go (when controller.enabled)</li><li>internal/db/{schema,queries}/payments.sql</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">payment:
+  enabled: true
+  gateways:
+    stripe:
+      enabled: true
+      secret_key_env: STRIPE_SECRET_KEY
+      webhook_secret_env: STRIPE_WEBHOOK_SECRET
+    paypal:
+      enabled: false
+  controller:
+    enabled: true
+    base_path: /api/payments</pre>
+    </div><div class="module-docs" id="docs-queue" style="display:none">
+        <h2>Queue</h2>
+        <p class="subtitle">Background job queue — in-memory / Redis / Asynq</p>
+        <h3>Overview</h3>
+        <p>Queue provides a background job processing system. Supports in-memory (dev), Redis (production), or Asynq (distributed). Jobs are defined in YAML + auto-registered at startup.</p>
+        
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">queue.enabled</td><td class="default">false</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">queue.driver</td><td class="default">memory</td><td>Driver: memory / redis / asynq.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">queue.workers</td><td class="default">10</td><td>Number of worker goroutines.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">queue.retry_attempts</td><td class="default">3</td><td>Retry attempts per job.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">queue.retry_delay</td><td class="default">10s</td><td>Delay between retries.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">queue.jobs[]</td><td class="default">[]</td><td>Job definitions: {name, handler (Go function), enabled}.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">queue.controller.enabled</td><td class="default">false</td><td>REST API.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">queue.controller.base_path</td><td class="default">/api/queue</td><td>REST base path.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>backend/pkg/worker/worker.go</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">queue:
+  enabled: true
+  driver: redis
+  workers: 10
+  retry_attempts: 3
+  retry_delay: 10s
+  jobs:
+    - name: send_welcome_email
+      handler: SendWelcomeEmail
+      enabled: true</pre>
+    </div><div class="module-docs" id="docs-webhooks" style="display:none">
+        <h2>Webhooks</h2>
+        <p class="subtitle">Outbound webhook dispatcher — DB-backed subscriptions + retry + HMAC signing</p>
+        <h3>Overview</h3>
+        <p>Webhooks provides an outbound webhook dispatcher. Subscriptions are stored in the database. Each event has a URL, HTTP method, signing secret, headers. Retries with exponential backoff.</p>
+        
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">webhooks.enabled</td><td class="default">false</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">webhooks.retry_attempts</td><td class="default">5</td><td>Retry attempts per delivery.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">webhooks.timeout</td><td class="default">10s</td><td>HTTP timeout per delivery.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">webhooks.signing_secret_env</td><td class="default">WEBHOOK_SIGNING_SECRET</td><td>Env var for HMAC signing secret.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">webhooks.delivery.storage</td><td class="default">database</td><td>Delivery log storage: database or memory.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">webhooks.events[]</td><td class="default">[]</td><td>Event definitions: {name, url, method: POST|PUT|PATCH, signing_secret_env, headers}.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">webhooks.controller.enabled</td><td class="default">false</td><td>REST API for managing subscriptions.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">webhooks.controller.base_path</td><td class="default">/api/webhooks</td><td>REST base path.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>backend/pkg/webhook/dispatcher.go</li><li>internal/db/{schema,queries}/webhooks.sql</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">webhooks:
+  enabled: true
+  retry_attempts: 5
+  timeout: 10s
+  signing_secret_env: WEBHOOK_SIGNING_SECRET
+  events:
+    - name: order.created
+      url: https://example.com/webhook
+      method: POST
+  controller:
+    enabled: true
+    base_path: /api/webhooks</pre>
+    </div><div class="module-docs" id="docs-sse" style="display:none">
+        <h2>SSE</h2>
+        <p class="subtitle">Server-Sent Events streaming endpoint</p>
+        <h3>Overview</h3>
+        <p>SSE provides a one-way streaming endpoint (server → client) for real-time updates. Clients connect via EventSource API. Supports named event channels for targeted broadcasting.</p>
+        
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">sse.enabled</td><td class="default">false</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">sse.endpoint</td><td class="default">/api/events/stream</td><td>SSE streaming endpoint path.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">sse.events[]</td><td class="default">[]</td><td>Named SSE channels: {name, broadcast_to (pool/channel names)}.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">sse.controller.enabled</td><td class="default">false</td><td>REST controller.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>backend/internal/api/handlers/sse.go</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">sse:
+  enabled: true
+  endpoint: /api/events/stream
+  events:
+    - name: notify
+      broadcast_to: [admin_pool]</pre>
+    </div><div class="module-docs" id="docs-email" style="display:none">
+        <h2>Email / SMTP</h2>
+        <p class="subtitle">SMTP sender — required by email_verification, forgot_password, IMAP compose, notifications</p>
+        <h3>Overview</h3>
+        <p>Email provides SMTP sending. Supports plain SMTP, SendGrid, Mailgun, SES. Required by authentication.email_verification, authentication.email_password.forgot_password, IMAP compose, and notifications.push.</p>
+        
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">email.enabled</td><td class="default">false</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">email.from</td><td class="default">''</td><td>Default From address.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">email.provider</td><td class="default">smtp</td><td>Provider: smtp / sendgrid / mailgun / ses.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">email.smtp_host_env</td><td class="default">SMTP_HOST</td><td>Env var for SMTP host.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">email.smtp_port_env</td><td class="default">SMTP_PORT</td><td>Env var for SMTP port (587 for TLS, 465 for SSL).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">email.smtp_user_env</td><td class="default">SMTP_EMAIL</td><td>Env var for SMTP username.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">email.smtp_password_env</td><td class="default">SMTP_EMAIL_PASSWORD</td><td>Env var for SMTP password.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>pkg/email/{sendMail,service}.go</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">email:
+  enabled: true
+  from: noreply@example.com
+  provider: smtp
+  smtp_host_env: SMTP_HOST
+  smtp_port_env: SMTP_PORT
+  smtp_user_env: SMTP_EMAIL
+  smtp_password_env: SMTP_EMAIL_PASSWORD</pre>
+    </div><div class="module-docs" id="docs-storage" style="display:none">
+        <h2>File Storage</h2>
+        <p class="subtitle">File uploads — Supabase, S3, or local filesystem</p>
+        <h3>Overview</h3>
+        <p>Storage provides file upload support. Supports local filesystem, Supabase, or AWS S3. Required by any model field with <code>file_upload: true</code>.</p>
+        
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">storage.enabled</td><td class="default">false</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">storage.provider</td><td class="default">''</td><td>Provider: local / supabase / s3.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">storage.local.path</td><td class="default">./uploads</td><td>Local filesystem path (when provider=local).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">storage.supabase.url_env</td><td class="default">STORAGE_SUPABASE_URL</td><td>Supabase URL env var.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">storage.s3.bucket_env</td><td class="default">S3_BUCKET</td><td>S3 bucket env var.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>pkg/storage/{provider,supabase_storage,uploader}.go</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">storage:
+  enabled: true
+  provider: supabase
+  supabase:
+    url_env: STORAGE_SUPABASE_URL
+    token_env: STORAGE_SUPABASE_TOKEN
+    bucket_name_env: STORAGE_SUPABASE_BUCKET_NAME</pre>
+    </div><div class="module-docs" id="docs-fcm" style="display:none">
+        <h2>FCM Push</h2>
+        <p class="subtitle">Firebase Cloud Messaging — push to mobile + web</p>
+        <h3>Overview</h3>
+        <p>FCM provides push notification delivery via Firebase Cloud Messaging. Required by notifications.push.</p>
+        <div class="callout warn"><strong>Prerequisites:</strong><ul><li>authentication.enabled: true (for admin endpoints)</li></ul></div>
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">fcm.enabled</td><td class="default">false</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">fcm.credentials_path_env</td><td class="default">FCM_CREDENTIALS_PATH</td><td>Env var for Firebase service-account JSON path.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">fcm.project_id_env</td><td class="default">FCM_PROJECT_ID</td><td>Env var for Firebase project ID.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">fcm.save_to_database</td><td class="default">false</td><td>Save push delivery records to the database.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">fcm.admin_topic_env</td><td class="default">admin_default_topic</td><td>Default admin topic for broadcast.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">fcm.controller.enabled</td><td class="default">false</td><td>REST API for sending push.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>pkg/fcm/sender.go</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">fcm:
+  enabled: true
+  credentials_path_env: FCM_CREDENTIALS_PATH
+  project_id_env: FCM_PROJECT_ID
+  save_to_database: false
+  admin_topic_env: admin_default</pre>
+    </div><div class="module-docs" id="docs-observability" style="display:none">
+        <h2>Observability</h2>
+        <p class="subtitle">10 sub-modules: cache, circuit_breaker, audit, idempotency, loadshed, helmet, monitor, metrics, recover, request_id, health</p>
+        <h3>Overview</h3>
+        <p>Observability provides 10+ middleware sub-modules for production resilience. Each is independently toggleable. The umbrella switch <code>observability.enabled</code> gates all sub-modules.</p>
+        
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">observability.enabled</td><td class="default">false</td><td>Umbrella switch — gates all sub-modules.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">observability.cache.enabled</td><td class="default">false</td><td>HTTP response cache. Fields: ttl, prefix, paths, exclude_paths, vary_by.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">observability.circuit_breaker.enabled</td><td class="default">false</td><td>Per-route failure isolation. Fields: failure_threshold, half_open_requests, success_threshold, timeout, apply_to.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">observability.audit.enabled</td><td class="default">false</td><td>DB-backed change tracking. Fields: log_changes, retained_days, events, redact_fields, actor_local_key.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">observability.idempotency.enabled</td><td class="default">false</td><td>Deduplicate retries. Fields: header (Idempotency-Key), ttl, paths.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">observability.loadshed.enabled</td><td class="default">false</td><td>Reject requests under high load. Fields: lower_threshold, upper_threshold, interval, retry_after.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">observability.helmet.enabled</td><td class="default">false</td><td>Security headers. Fields: hsts_max_age, content_security_policy, cross_origin_resource_policy.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">observability.monitor.enabled</td><td class="default">false</td><td>Live metrics dashboard. Fields: path, username_env, password_env.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">observability.metrics.enabled</td><td class="default">false</td><td>Prometheus metrics. Fields: port, path, prefix.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">observability.recover.enabled</td><td class="default">false</td><td>Panic recovery. Fields: stack_trace.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">observability.request_id.enabled</td><td class="default">false</td><td>Correlation IDs. Fields: header.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">observability.health.enabled</td><td class="default">false</td><td>Liveness + readiness. Fields: check_redis, path, ready_path, live_path.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>backend/internal/api/middleware/observability.go</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">observability:
+  enabled: true
+  cache:
+    enabled: true
+    ttl: 30s
+  circuit_breaker:
+    enabled: true
+    failure_threshold: 5
+  audit:
+    enabled: true
+    retained_days: 90
+  metrics:
+    enabled: true
+    port: 9090
+    path: /metrics
+  health:
+    enabled: true
+    check_redis: true</pre>
+    </div><div class="module-docs" id="docs-security" style="display:none">
+        <h2>Security</h2>
+        <p class="subtitle">Trivy + Gosec + Semgrep + SCA + SAST + secrets + container + IaC scanning</p>
+        <h3>Overview</h3>
+        <p>Security configures CI/CD scanning tools. No runtime impact — these are scan configs emitted as .trivy.yaml, .gosec.json, .semgrep.yml.</p>
+        
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">security.secrets_scanning</td><td class="default">false</td><td>Secret scanning (git history + working tree).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">security.dependency_scanning</td><td class="default">false</td><td>SCA (Software Composition Analysis — dependencies).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">security.sql_injection_tests</td><td class="default">false</td><td>SQL injection test suite.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">security.scanning.enabled</td><td class="default">false</td><td>Umbrella scanning switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">security.scanning.sca.enabled</td><td class="default">false</td><td>SCA scan.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">security.scanning.sast.enabled</td><td class="default">false</td><td>SAST scan (Go AST).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">security.scanning.secrets.enabled</td><td class="default">false</td><td>Secrets scan.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">security.scanning.container.enabled</td><td class="default">false</td><td>Container scan (Trivy on Docker image).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">security.scanning.iac.enabled</td><td class="default">false</td><td>IaC scan (Terraform, K8s manifests).</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">security.scanning.coverage.enabled</td><td class="default">false</td><td>Coverage gate. Fields: minimum (%), fail_on_miss.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>.trivy.yaml</li><li>.gosec.json</li><li>.semgrep.yml</li><li>Makefile.security</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">security:
+  secrets_scanning: true
+  dependency_scanning: true
+  scanning:
+    enabled: true
+    sca:
+      enabled: true
+      fail_on_find: false
+    sast:
+      enabled: true
+    container:
+      enabled: true
+    coverage:
+      enabled: true
+      minimum: 80</pre>
+    </div><div class="module-docs" id="docs-deployment" style="display:none">
+        <h2>Deployment</h2>
+        <p class="subtitle">Dockerfile + docker-compose + Kubernetes + nginx/Traefik load balancer</p>
+        <h3>Overview</h3>
+        <p>Deployment configures Docker, Kubernetes, and load balancer (nginx or Traefik). Docker emits a multi-stage Dockerfile. K8s emits configmap/secret/deployment/service/hpa/pdb/ingress manifests. Load balancer emits nginx.conf or traefik.yaml.</p>
+        
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">deployment.docker.multi_stage</td><td class="default">true</td><td>Multi-stage Dockerfile.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">deployment.docker.port</td><td class="default">8080</td><td>Exposed port.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">deployment.kubernetes.enabled</td><td class="default">false</td><td>K8s manifests.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">deployment.kubernetes.replicas</td><td class="default">3</td><td>Number of replicas.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">deployment.kubernetes.service_type</td><td class="default">ClusterIP</td><td>ClusterIP / NodePort / LoadBalancer.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">deployment.kubernetes.ingress.enabled</td><td class="default">false</td><td>Ingress manifest.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">deployment.kubernetes.hpa.enabled</td><td class="default">false</td><td>Horizontal Pod Autoscaler.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">deployment.load_balancer.type</td><td class="default">nginx</td><td>nginx or traefik.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">deployment.load_balancer.tls</td><td class="default">false</td><td>TLS termination.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>Dockerfile</li><li>docker-compose.yml</li><li>deploy/nginx.conf (or traefik.yaml)</li><li>backend/k8s/*.yaml (when k8s.enabled)</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">deployment:
+  docker:
+    multi_stage: true
+    port: 8080
+  kubernetes:
+    enabled: true
+    replicas: 3
+    service_type: ClusterIP
+    ingress:
+      enabled: true
+  load_balancer:
+    type: nginx
+    tls: true</pre>
+    </div><div class="module-docs" id="docs-ci" style="display:none">
+        <h2>CI/CD</h2>
+        <p class="subtitle">GitHub Actions / GitLab CI workflows + pre-commit hooks</p>
+        <h3>Overview</h3>
+        <p>CI configures CI/CD pipelines. Supports GitHub Actions, GitLab CI, and pre-commit hooks (go fmt, goimports, govet, gosec, trivy, semgrep).</p>
+        
+        <h3>Required fields</h3>
+        <p class="empty">No fields in this category.</p>
+        <h3>Optional fields</h3>
+        <table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody><tr><td class="key">ci.enabled</td><td class="default">false</td><td>Master switch.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">ci.provider</td><td class="default">github</td><td>Provider: github / gitlab / circleci.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">ci.go_version</td><td class="default">1.22</td><td>Go version for CI.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">ci.steps.lint</td><td class="default">true</td><td>Lint step.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">ci.steps.test</td><td class="default">true</td><td>Test step.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">ci.steps.build</td><td class="default">true</td><td>Build step.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">ci.steps.docker</td><td class="default">false</td><td>Docker build + push step.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">ci.steps.deploy</td><td class="default">false</td><td>Deploy step.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">ci.github_actions.enabled</td><td class="default">false</td><td>GitHub Actions workflow.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">ci.gitlab_ci.enabled</td><td class="default">false</td><td>GitLab CI workflow.</td><td><span class="badge opt">Optional</span></td></tr><tr><td class="key">ci.pre_commit.enabled</td><td class="default">false</td><td>Pre-commit hooks.</td><td><span class="badge opt">Optional</span></td></tr></tbody></table>
+        <div class="callout info"><strong>Files emitted:</strong><ul><li>.github/workflows/ci.yml</li><li>.gitlab-ci.yml</li><li>.pre-commit-config.yaml</li></ul></div>
+        <h3>Example YAML</h3><pre class="yaml">ci:
+  enabled: true
+  provider: github
+  go_version: "1.22"
+  steps:
+    lint: true
+    test: true
+    build: true
+    docker: true
+    deploy: false
+  github_actions:
+    enabled: true
+  pre_commit:
+    enabled: true
+    gofmt: true
+    goimports: true
+    govet: true
+    gosec: true</pre>
+    </div>
+</div>
+<script>
+function showModule(name){
+    document.querySelectorAll('.module-docs').forEach(d => d.style.display = 'none');
+    const el = document.getElementById('docs-' + name);
+    if(el) el.style.display = 'block';
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.module === name));
+    document.getElementById('content').scrollTop = 0;
+}
+showModule('project');
+</script>
+</body>
+</html>

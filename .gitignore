@@ -1,0 +1,5 @@
+bin/
+generated/
+coverage.out
+dist/
+.DS_Store

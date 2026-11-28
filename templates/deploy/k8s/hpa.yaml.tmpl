@@ -1,0 +1,19 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ .App.Name }}
+  namespace: {{ .App.Namespace }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ .App.Name }}
+  minReplicas: {{ .K8s.HPA.MinReplicas }}
+  maxReplicas: {{ .K8s.HPA.MaxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .K8s.HPA.TargetCPU }}

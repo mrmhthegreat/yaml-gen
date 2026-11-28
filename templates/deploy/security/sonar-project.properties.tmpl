@@ -1,0 +1,10 @@
+{{- $cfg := .Config -}}
+sonar.projectKey={{ or2 (printf "%s" .Scanning.SonarQube.ProjectKey) $cfg.Project.Module }}
+sonar.projectName={{ $cfg.Project.Module }}
+sonar.sources=.
+sonar.exclusions=**/*_test.go,**/vendor/**,**/migrations/**
+sonar.tests=.
+sonar.test.inclusions=**/*_test.go
+sonar.go.coverage.reportPaths=coverage.out
+sonar.go.govet.reportPaths=govet-report.out
+sonar.go.golint.reportPaths=golint-report.out

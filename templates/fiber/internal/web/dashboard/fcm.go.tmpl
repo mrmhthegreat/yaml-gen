@@ -1,0 +1,73 @@
+{{- if .FCMEnabled -}}
+{{- $fcm := .FCM -}}
+{{- $rbacOn := .RBACEnabled -}}
+{{- $needUser := .FCMDashNeedUser -}}
+{{- $cfg := .Config -}}
+{{- $mw := .Middleware -}}
+{{- $uid := .UserIDType -}}
+{{- $paths := .Paths -}}
+
+package dashboard
+
+import (
+	"github.com/bytedance/sonic"
+	"github.com/gofiber/fiber/v3"
+	repopkg "{{ $paths.Repository }}"
+
+	rbacpkg "{{ $paths.RBAC }}"
+{{- if $needUser }}
+	errorspkg "{{ $cfg.Project.Module }}/pkg/errors"
+	utilspkg "{{ $cfg.Project.Module }}/pkg/utils"
+{{- end }}
+)
+
+type FCMHandler struct {
+	Store *repopkg.Store // sqlc store, passed in by routes (like the API controllers)
+	RBACService *rbacpkg.RBACService
+}
+
+func NewFCMHandler(store *repopkg.Store, rbacService *rbacpkg.RBACService) *FCMHandler {
+	return &FCMHandler{Store: store, RBACService: rbacService}
+}
+
+{{- if .FCMDashPagesNotifications }}
+func (h *FCMHandler) GetNotificationPage(c fiber.Ctx) error {
+	userID := {{ $uid.LocalsCall }}
+	if userID {{ $uid.ZeroCheck }} {
+		return c.Redirect().To("/login")
+	}
+{{- if $rbacOn }}
+	role := utilspkg.Locals[string](c, "role"); hasRole := role != ""
+	if !hasRole {
+		return c.Redirect().To("/login")
+	}
+{{- end }}
+	ctx := c.Context()
+	_ = ctx
+	renderContext := fiber.Map{
+		"title":    "Notifications",
+		"apiBase":  "{{ or2 $fcm.Controller.BasePath "/api" }}",
+		"basePath": "{{ .FCMDashBasePath }}",
+	}
+{{- if $needUser }}
+	store := h.Store
+	user, err := store.AuthGetUserByID(c.Context(), userID)
+	if err != nil {
+		return errorspkg.SendError(c, fiber.StatusInternalServerError, "server_error")
+	}
+	renderContext["user"] = user
+{{- end }}
+{{- if $rbacOn }}
+	perms := rbacpkg.GetUserPermsForTemplate(role, userID, ctx, h.RBACService)
+	permsJson, _ := sonic.Marshal(perms)
+	renderContext["perms"] = string(permsJson)
+{{- end }}
+{{- if and $mw $mw.CSRF.Enabled }}
+	if token := utilspkg.CSRFToken(c, "{{ $mw.CSRF.ContextKey }}"); token != "" {
+		renderContext["csrfToken"] = token
+	}
+{{- end }}
+	return utilspkg.Render(c, "admin/notifications", renderContext)
+}
+{{- end }}
+{{- end }}

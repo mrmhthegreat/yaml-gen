@@ -1,0 +1,43 @@
+{{- if .NotificationsEnabled -}}
+{{- $T := .NotificationTable -}}
+{{- $uid := .UserIDType -}}
+{{- $paths := .Paths -}}
+
+package dto
+
+import (
+	"{{ $paths.DB }}"
+)
+
+type CreateNotificationRequest struct {
+{{- range $T.InsertColumns }}
+{{- if ne .Column "user_id" }}
+	{{ .Name }} {{ .ResponseType }} `json:"{{ .Column }}{{- if .Omitempty }},omitempty{{- end }}"`
+{{- end -}}
+{{- end }}
+}
+
+func (r *CreateNotificationRequest) Params(userID {{ $uid.GoType }}) db.CreateNotificationParams {
+	return db.CreateNotificationParams{
+{{- range $T.InsertColumns }}
+{{- if eq .Column "user_id" }}
+		UserID: userID,
+{{- else }}
+		{{ .Name }}: r.{{ .Name }},
+{{- end -}}
+{{- end }}
+	}
+}
+
+type MarkNotificationReadRequest struct {
+	ID int64 `json:"id"`
+}
+
+type BulkMarkReadRequest struct {
+	IDs []int64 `json:"ids"`
+}
+
+type DeleteNotificationsRequest struct {
+	IDs []int64 `json:"ids"`
+}
+{{- end }}

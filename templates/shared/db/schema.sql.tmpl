@@ -1,0 +1,36 @@
+{{- /*
+db/schema.sql.tmpl — translated from schema.sql.j2.
+
+Differences from the Jinja original (same functionality, cleaner mechanics):
+  - `loop.last` comma logic → precomputed .NeedsComma on each column;
+  - the m2m join-table loop is unchanged.
+*/ -}}
+{{- $m := .Model -}}
+CREATE TABLE IF NOT EXISTS {{ .TableQ }} (
+{{- range .SQLColumns }}
+        {{ .ColumnQ }} {{ .SQLType }}{{ if .AutoIncIdentity }} GENERATED ALWAYS AS IDENTITY{{ end }}{{ if .PK }} PRIMARY KEY{{ end }}{{ if and .NotNull (not .PK) }} NOT NULL{{ end }}{{ if .Unique }} UNIQUE{{ end }}{{ if .Default }} DEFAULT {{ .Default }}{{ end }}{{ if .RefTable }} REFERENCES {{ .RefTable }}(id){{ if .RefOnDel }} ON DELETE {{ .RefOnDel }}{{ end }}{{ end }}{{ if .NeedsComma }},{{ end }}
+{{- end }}
+{{- if .AddCreatedAt }}
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(){{ if or .AddUpdatedAt .SoftDeleteEnabled }},{{ end }}
+{{- end }}
+{{- if .AddUpdatedAt }}
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(){{ if .SoftDeleteEnabled }},{{ end }}
+{{- end }}
+{{- if .SoftDeleteEnabled }}
+        deleted_at TIMESTAMPTZ
+{{- end }}
+);
+{{ range .SQLColumns }}{{ if and .Index (not .Unique) (not .PK) }}
+CREATE INDEX IF NOT EXISTS idx_{{ $.TableName }}_{{ .Column }} ON {{ $.TableQ }} ({{ .ColumnQ }});
+{{- end }}{{ end }}
+{{- if .DefaultOrderIndexed }}
+-- backs the default list order (List{{ $m.Name }}Latest)
+CREATE INDEX IF NOT EXISTS idx_{{ .TableName }}_latest ON {{ .TableQ }} (created_at DESC, id DESC);
+{{- end }}
+{{ range .JoinTables }}
+CREATE TABLE IF NOT EXISTS {{ .Name }} (
+    {{ .OwnCol }} {{ .OwnType }} NOT NULL REFERENCES {{ $.TableQ }}(id) ON DELETE CASCADE,
+    {{ .OtherCol }} {{ .OtherType }} NOT NULL,
+    PRIMARY KEY ({{ .OwnCol }}, {{ .OtherCol }})
+);
+{{ end }}

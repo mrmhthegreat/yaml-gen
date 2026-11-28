@@ -1,0 +1,113 @@
+{{- $goVer := .GoVersion -}}
+{{- $image := .ImageName -}}
+stages:
+  - lint
+  - test
+  - security
+  - build
+
+default:
+  image: golang:{{ $goVer }}
+  # Cache Go modules globally to keep jobs across stages running fast
+  cache:
+    key: ${CI_COMMIT_REF_SLUG}
+    paths:
+      - .go/pkg/mod/
+
+variables:
+  GOFLAGS: "-buildvcs=false"
+  GOPATH: ${CI_PROJECT_DIR}/.go
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+{{- if .StepLint }}
+lint:
+  stage: lint
+  image: golangci/golangci-lint:latest
+  script:
+    # Explicitly run the linter inside both your local modules
+    - cd backend && golangci-lint run ./... && cd ..
+    - cd shared && golangci-lint run ./... && cd ..
+{{- end }}
+
+{{- if .StepTest }}
+test:
+  stage: test
+  services:
+    - name: postgres:16
+      alias: postgres
+    - name: redis:7
+      alias: redis
+  variables:
+    POSTGRES_PASSWORD: postgres
+  script:
+    # Go Workspaces naturally picks up go.work from the root to test all modules
+    - go test ./... -race -coverprofile=coverage.out
+    - go tool cover -func=coverage.out | tail -n 1
+{{- if .CoverageEnabled }}
+    - |
+      total=$(go tool cover -func=coverage.out | awk '/^total:/ {gsub("%","",$3); print $3}')
+      echo "Total coverage: ${total}%"
+      awk -v t="$total" -v m={{ .CoverageMinimum }} 'BEGIN { exit !(t+0 >= m+0) }'
+{{- end }}
+  coverage: '/total:\s+\(statements\)\s+(\d+\.\d+)%/'
+  artifacts:
+    when: always
+    paths:
+      - coverage.out
+    expire_in: 1 week
+{{- end }}
+
+{{- if and .SecDepsScanning (not .ScanOn) }}
+govulncheck:
+  stage: security
+  script:
+    - go install golang.org/x/vuln/cmd/govulncheck@latest
+    # govulncheck supports workspaces out-of-the-box when running from root
+    - ${GOPATH}/bin/govulncheck ./...
+{{- end }}
+
+{{- if and .SecSecretsScanning (not .ScanOn) }}
+secrets-scan:
+  stage: security
+  image:
+    name: trufflesecurity/trufflehog:latest
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - trufflehog git file://. --since-commit "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" --only-verified --fail
+{{- end }}
+
+{{- if .SecSQLInjection }}
+security-tests:
+  stage: security
+  script:
+    # Redirects context inside your application folder
+    - go test ./backend/tests/security/... -v
+{{- end }}
+
+{{- if or .StepDocker .StepBuild }}
+{{- if .StepDocker }}
+docker-build:
+  stage: build
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    # Compiles using your nested infra/ path while keeping the root context (.) intact
+    - docker build -f infra/docker/Dockerfile -t {{ $image }}:latest .
+{{- else }}
+build:
+  stage: build
+  script:
+    - go build ./...
+{{- end }}
+{{- end }}

@@ -1,0 +1,35 @@
+{{- $app := .App -}}
+{{- $ing := .K8s.Ingress -}}
+{{- /* No rewrite-target: with `path: /` it would rewrite every request path to `/`. */ -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $app.Name }}
+  namespace: {{ $app.Namespace }}
+{{- if $ing.Annotations }}
+  annotations:
+{{- range $k, $v := $ing.Annotations }}
+    {{ $k }}: {{ printf "%q" $v }}
+{{- end }}
+{{- end }}
+spec:
+{{- if $ing.ClassName }}
+  ingressClassName: {{ $ing.ClassName }}
+{{- end }}
+{{- if $ing.TLS }}
+  tls:
+    - hosts:
+        - {{ $ing.Host }}
+      secretName: {{ $app.Name }}-tls
+{{- end }}
+  rules:
+    - host: {{ $ing.Host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $app.Name }}
+                port:
+                  number: {{ if $.K8s.ServicePort }}{{ $.K8s.ServicePort }}{{ else }}80{{ end }}

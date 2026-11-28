@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>yaml-gen Studio</title>
+<style>
+:root{--bg:#f6f7fb;--pn:#fff;--fg:#0f172a;--mut:#64748b;--ln:#e2e8f0;--ac:#4f46e5;--ac2:#0ea5e9;--ok:#16a34a;--er:#dc2626;--wn:#d97706;--cd:#0b1020}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1020;--pn:#111832;--fg:#e2e8f0;--mut:#94a3b8;--ln:#1e293b;--ac:#818cf8;--ac2:#38bdf8;--cd:#060913}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;height:100vh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:14px;padding:0 20px;height:56px;background:var(--pn);border-bottom:1px solid var(--ln)}
+.logo{font-weight:800}.logo b{color:var(--ac)}header .sp{flex:1}
+.chip{padding:4px 12px;border-radius:99px;font-size:13px;font-weight:600;border:1px solid var(--ln);color:var(--mut)}
+.chip.ok{color:var(--ok);border-color:var(--ok)}.chip.er{color:var(--er);border-color:var(--er)}.chip.wn{color:var(--wn);border-color:var(--wn)}
+.app{flex:1;display:flex;min-height:0}
+nav{width:210px;background:var(--pn);border-right:1px solid var(--ln);padding:14px 10px;display:flex;flex-direction:column;gap:4px}
+nav button{all:unset;cursor:pointer;padding:10px 12px;border-radius:9px;color:var(--mut);display:flex;gap:10px;align-items:center}
+nav button.on{background:color-mix(in srgb,var(--ac) 14%,transparent);color:var(--fg);font-weight:600}
+nav button i{font-style:normal;width:22px;height:22px;border-radius:50%;background:var(--ln);display:grid;place-items:center;font-size:12px}
+nav button.on i{background:var(--ac);color:#fff}
+main{flex:1;overflow:auto;padding:26px 32px}h1{margin:0 0 4px;font-size:24px;letter-spacing:-.02em}.sub{color:var(--mut);margin:0 0 22px}
+.card{background:var(--pn);border:1px solid var(--ln);border-radius:14px;padding:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+label{display:block;font-size:13px;color:var(--mut);margin:0 0 4px}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+textarea{font:13px/1.5 ui-monospace,Menlo,monospace;min-height:62vh}
+.btn{cursor:pointer;padding:9px 16px;border-radius:9px;border:1px solid var(--ln);background:var(--pn);color:var(--fg);font:inherit;font-weight:600}
+.btn.p{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff;border:0}.btn:disabled{opacity:.5;cursor:wait}
+.seg{display:flex;gap:8px}.seg label{flex:1;margin:0;cursor:pointer}.seg input{display:none}
+.seg span{display:block;text-align:center;padding:14px;border:2px solid var(--ln);border-radius:12px;font-weight:700;color:var(--fg)}
+.seg input:checked+span{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 10%,transparent)}
+.feat{display:flex;gap:12px;align-items:flex-start}.feat h3{margin:0;font-size:15px}.feat p{margin:2px 0 0;color:var(--mut);font-size:13px}
+.sw{position:relative;width:40px;height:22px;flex:none;margin-top:2px}.sw input{display:none}
+.sw span{position:absolute;inset:0;background:var(--ln);border-radius:99px;cursor:pointer;transition:.15s}
+.sw span:before{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;background:#fff;border-radius:50%;transition:.15s}
+.sw input:checked+span{background:var(--ac)}.sw input:checked+span:before{transform:translateX(18px)}
+.need{font-size:12px;color:var(--wn);margin-top:4px}.need a{color:var(--ac);cursor:pointer;font-weight:600}
+.two{display:grid;grid-template-columns:230px 1fr;gap:16px}.list button{all:unset;cursor:pointer;display:block;width:100%;padding:8px 10px;border-radius:8px}
+.list button.on{background:color-mix(in srgb,var(--ac) 14%,transparent);font-weight:600}
+table{width:100%;border-collapse:collapse}td,th{padding:4px 6px;text-align:left;font-size:13px}th{color:var(--mut);font-weight:600}td input[type=checkbox]{width:auto}
+.iss{margin:6px 0;padding:8px 12px;border-radius:8px;border-left:4px solid;background:var(--pn);font-size:13px}.iss.er{border-color:var(--er)}.iss.wn{border-color:var(--wn)}.iss code{color:var(--mut)}
+pre{background:var(--cd);color:#e2e8f0;padding:14px;border-radius:10px;overflow:auto;font:12.5px/1.5 ui-monospace,Menlo,monospace;max-height:50vh;margin:0}
+.files{max-height:52vh;overflow:auto;font:13px ui-monospace,Menlo,monospace}.files div{padding:3px 8px;cursor:pointer;border-radius:6px}.files div:hover,.files div.on{background:color-mix(in srgb,var(--ac) 14%,transparent)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.mt{margin-top:16px}
+@media(max-width:780px){nav{width:64px}nav button span{display:none}main{padding:18px}.two{grid-template-columns:1fr}}
+</style></head><body>
+<header><div class="logo">yaml<b>-gen</b> Studio</div><div class="sp"></div>
+<span class="chip" id="status">loading…</span><button class="btn" id="keyBtn" title="Set X-API-Key">🔑</button></header>
+<div class="app"><nav id="nav"></nav><main id="main"></main></div>
+<script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
+<script>
+"use strict";
+const STEPS=[["project","Project"],["features","Features"],["models","Models"],["yaml","YAML"],["generate","Generate"]];
+const TYPES=["string","*string","int","int64","*int64","float64","bool","time.Time","*time.Time","[]string","[]int64","jsonb","uuid","enum"];
+let cfg=null,mods=[],step="project",issues={errors:[],warnings:[]},curModel=0,session=null,vTimer=null,sel="";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const api=(u,o={})=>{o.headers=Object.assign({},o.headers);const k=localStorage.getItem("apiKey");if(k)o.headers["X-API-Key"]=k;return fetch(u,o)};
+const dump=()=>jsyaml.dump(cfg,{lineWidth:-1,noRefs:true});
+function load(text){cfg=jsyaml.load(text);if(!cfg||typeof cfg!=="object")throw new Error("YAML is empty");cfg.project=cfg.project||{};cfg.models=cfg.models||[];curModel=0;session=null;validate();render()}
+function validate(){clearTimeout(vTimer);vTimer=setTimeout(async()=>{
+  try{const r=await api("/api/validate",{method:"POST",body:JSON.stringify({yaml:dump()})});
+  if(r.status===401){setStatus("er","API key needed");return}
+  const j=await r.json();issues={errors:j.errors||[],warnings:j.warnings||[]};
+  const e=issues.errors.length,w=issues.warnings.length;
+  setStatus(e?"er":w?"wn":"ok",e?`${e} error${e>1?"s":""}`:w?`valid · ${w} warning${w>1?"s":""}`:"valid ✓");
+  if(step==="generate"||step==="yaml")paintIssues()}catch(x){setStatus("er","server unreachable")}},350)}
+function setStatus(c,t){const s=$("#status");s.className="chip "+c;s.textContent=t}
+function h(tag,a,...kids){const e=document.createElement(tag);for(const k in a||{}){const v=a[k];if(k==="class")e.className=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(v===true)e.setAttribute(k,"");else if(v!==false&&v!=null)e.setAttribute(k,v)}
+  for(const c of kids.flat())if(c!=null)e.append(c.nodeType?c:document.createTextNode(c));return e}
+function bind(obj,key,type){return{value:obj[key]??"",oninput:e=>{obj[key]=e.target.value;validate()}}}
+function field(label,obj,key){const i=h("input",{value:obj[key]??""});i.addEventListener("input",e=>{obj[key]=e.target.value;validate()});return h("div",{},h("label",{},label),i)}
+function render(){
+  $("#nav").replaceChildren(...STEPS.map((s,i)=>h("button",{class:s[0]===step?"on":"",onclick:()=>{step=s[0];render()}},h("i",{},i+1),h("span",{},s[1]))));
+  const m=$("#main");m.replaceChildren();if(!cfg){m.append(h("p",{},"Loading…"));return}
+  ({project:pProject,features:pFeatures,models:pModels,yaml:pYaml,generate:pGenerate})[step](m)}
+function head(m,t,s){m.append(h("h1",{},t),h("p",{class:"sub"},s))}
+function pProject(m){head(m,"Project","Choose the HTTP framework and name your module.");const p=cfg.project;
+  const fw=h("div",{class:"seg"},...["fiber","gin","chi"].map(f=>{const r=h("input",{type:"radio",name:"fw",checked:p.framework===f});r.addEventListener("change",()=>{p.framework=f;validate()});
+    return h("label",{},r,h("span",{},f==="fiber"?"Fiber v3":f[0].toUpperCase()+f.slice(1)))}));
+  m.append(h("div",{class:"card"},h("label",{},"Framework"),fw),
+    h("div",{class:"card mt grid"},field("Go module path",p,"module"),field("Output folder",p,"dir"),field("User model name",p,"user_model_name"),field("User repository name",p,"repository_name")))}
+function featureList(){return Object.keys(cfg).filter(k=>cfg[k]&&typeof cfg[k]==="object"&&!Array.isArray(cfg[k])&&"enabled" in cfg[k])}
+function pFeatures(m){head(m,"Features","Turn capabilities on or off. Missing requirements are flagged with a one-click fix.");
+  const info={};mods.forEach(x=>info[x.name]=x);
+  m.append(h("div",{class:"grid"},...featureList().map(k=>{const on=!!cfg[k].enabled,pre=(info[k]?.prerequisites||[]).filter(p=>cfg[p]&&"enabled" in cfg[p]&&!cfg[p].enabled);
+    const cb=h("input",{type:"checkbox",checked:on});cb.addEventListener("change",()=>{cfg[k].enabled=cb.checked;validate();render()});
+    return h("div",{class:"card feat"},h("label",{class:"sw"},cb,h("span")),h("div",{},h("h3",{},k.replace(/_/g," ")),h("p",{},info[k]?.description||""),
+      on&&pre.length?h("div",{class:"need"},"Requires ",pre.map(p=>[h("a",{onclick:()=>{cfg[p].enabled=true;validate();render()}},p)," "])):null))})))}
+function snake(s){return s.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()}
+function pModels(m){head(m,"Models","Each model becomes a table, DTOs, handlers and routes.");const ms=cfg.models;if(curModel>=ms.length)curModel=Math.max(0,ms.length-1);
+  const list=h("div",{class:"card list"},...ms.map((x,i)=>h("button",{class:i===curModel?"on":"",onclick:()=>{curModel=i;render()}},x.name||"(unnamed)")),
+    h("button",{class:"btn mt",style:"text-align:center",onclick:()=>{const n="Model"+(ms.length+1);ms.push({name:n,table_name:snake(n)+"s",timestamps:true,pagination:true,fields:[{name:"ID",type:"int64",primary:true,auto_increment:true,json:"id"}]});curModel=ms.length-1;validate();render()}},"+ Add model"));
+  const x=ms[curModel];let detail=h("div",{class:"card"},"No models yet.");
+  if(x){x.fields=x.fields||[];const nm=h("input",{value:x.name||""});nm.addEventListener("input",e=>{x.name=e.target.value;validate()});nm.addEventListener("change",render);
+    const rows=x.fields.map((f,i)=>{const ch=k=>{const c=h("input",{type:"checkbox",checked:!!f[k]});c.addEventListener("change",()=>{if(c.checked)f[k]=true;else delete f[k];validate()});return h("td",{},c)};
+      const tx=(k,w)=>{const t=h("input",{value:f[k]??"",style:`width:${w}px`,list:k==="type"?"types":null});t.addEventListener("input",e=>{f[k]=e.target.value;validate()});return h("td",{},t)};
+      return h("tr",{},tx("name",130),tx("type",110),tx("json",100),ch("primary"),ch("unique"),ch("not_null"),ch("index"),h("td",{},h("button",{class:"btn",onclick:()=>{x.fields.splice(i,1);validate();render()}},"✕")))});
+    detail=h("div",{class:"card"},h("div",{class:"row"},h("div",{style:"flex:1"},h("label",{},"Model name"),nm),field("Table",x,"table_name").firstChild&&h("div",{style:"flex:1"},field("Table",x,"table_name")),
+      h("button",{class:"btn",onclick:()=>{if(confirm("Delete model "+x.name+"?")){ms.splice(curModel,1);validate();render()}}},"Delete")),
+      h("div",{class:"mt",style:"overflow:auto"},h("table",{},h("tr",{},...["Field","Type","JSON","PK","Unique","Not null","Index",""].map(t=>h("th",{},t))),...rows)),
+      h("datalist",{id:"types"},...TYPES.map(t=>h("option",{value:t}))),
+      h("button",{class:"btn mt",onclick:()=>{x.fields.push({name:"NewField",type:"string",json:"new_field"});validate();render()}},"+ Add field"))}
+  m.append(h("div",{class:"two"},list,detail))}
+function paintIssues(){const b=$("#iss");if(!b)return;b.replaceChildren(...issues.errors.map(i=>h("div",{class:"iss er"},h("code",{},i.path||""),h("div",{},i.message))),...issues.warnings.map(i=>h("div",{class:"iss wn"},h("code",{},i.path||""),h("div",{},i.message))));
+  if(!issues.errors.length&&!issues.warnings.length)b.append(h("div",{class:"iss",style:"border-color:var(--ok)"},"No problems found."))}
+function pYaml(m){head(m,"YAML","The full m.yaml. Edit freely, then apply. Comments are not kept when you edit through the forms.");
+  const ta=h("textarea",{spellcheck:"false"});ta.value=dump();const msg=h("span",{class:"sub"});
+  m.append(ta,h("div",{class:"row mt"},h("button",{class:"btn p",onclick:()=>{try{load(ta.value)}catch(e){msg.textContent="Invalid YAML: "+e.message}}},"Apply"),
+    h("button",{class:"btn",onclick:()=>{const a=h("a",{href:URL.createObjectURL(new Blob([ta.value])),download:"m.yaml"});a.click()}},"Download m.yaml"),
+    h("label",{class:"btn"},"Open file…",h("input",{type:"file",style:"display:none",onchange:async e=>{try{load(await e.target.files[0].text())}catch(x){msg.textContent="Invalid YAML: "+x.message}}})),msg),h("div",{id:"iss",class:"mt"}));paintIssues()}
+function pGenerate(m){head(m,"Generate","Validate, generate, preview and download your project.");
+  const btn=h("button",{class:"btn p"},"Generate project"),out=h("div",{class:"mt"});
+  btn.addEventListener("click",async()=>{btn.disabled=true;btn.textContent="Generating…";out.replaceChildren();
+    try{const r=await api("/api/generate",{method:"POST",body:JSON.stringify({yaml:dump()})});const j=await r.json().catch(()=>({}));
+      if(!r.ok||!j.session_id){out.append(h("div",{class:"iss er"},j.error||("Generation failed ("+r.status+")")),...(j.errors||[]).map(i=>h("div",{class:"iss er"},h("code",{},i.path||""),h("div",{},i.message))));}
+      else{session=j;showResult(out)}}catch(e){out.append(h("div",{class:"iss er"},String(e)))}
+    btn.disabled=false;btn.textContent="Generate project"});
+  m.append(h("div",{class:"row"},btn),h("div",{id:"iss",class:"mt"}),out);paintIssues();if(session)showResult(out)}
+function showResult(out){out.replaceChildren();const files=session.files||[];sel="";const prev=h("pre",{},"Select a file to preview.");
+  const q=h("input",{placeholder:"Filter files…"}),list=h("div",{class:"files"});
+  const draw=()=>{list.replaceChildren(...files.filter(f=>f.path.toLowerCase().includes(q.value.toLowerCase())).map(f=>h("div",{class:f.path===sel?"on":"",onclick:async()=>{sel=f.path;draw();
+    const r=await api(`/api/session/${session.session_id}/file?path=${encodeURIComponent(f.path)}`);prev.textContent=r.ok?await r.text():"Could not load file."}},f.path)))};
+  q.addEventListener("input",draw);draw();
+  const zip=h("button",{class:"btn p",onclick:async()=>{const r=await api(`/api/session/${session.session_id}/zip`);if(!r.ok){alert("Download failed");return}
+    const a=h("a",{href:URL.createObjectURL(await r.blob()),download:"project.zip"});a.click()}},"Download .zip");
+  out.append(h("div",{class:"row"},h("b",{},`${files.length} files generated`),zip),
+    h("div",{class:"two mt",style:"grid-template-columns:minmax(220px,1fr) 2fr"},h("div",{class:"card"},q,h("div",{style:"height:8px"}),list),prev),
+    h("details",{class:"mt"},h("summary",{},"Generator log"),h("pre",{},(session.logs||[]).join("\n"))))}
+$("#keyBtn").addEventListener("click",()=>{const k=prompt("API key (leave empty for open servers):",localStorage.getItem("apiKey")||"");if(k!==null){localStorage.setItem("apiKey",k);boot()}});
+async function boot(){render();try{const[a,b]=await Promise.all([api("/api/example"),api("/api/modules")]);
+  if(a.status===401||b.status===401){setStatus("er","API key needed (🔑)");return}
+  mods=(await b.json()).modules||[];if(!cfg){if(!a.ok)throw new Error("no example m.yaml found");load(await a.text())}else render()}
+  catch(e){setStatus("er","cannot load: "+e.message);cfg=cfg||{project:{framework:"fiber"},models:[]};render()}}
+boot();
+</script></body></html>

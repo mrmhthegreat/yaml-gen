@@ -1,0 +1,106 @@
+{{- $c := . -}}
+services:
+  app:
+    build: .
+{{- if or (and .LBEnabled (eq .LBType "nginx")) (and .LBEnabled (eq .LBType "traefik")) }}
+    expose:
+      - "{{ .Port }}"
+{{- else }}
+    ports:
+      - "{{ .Port }}:{{ .Port }}"
+{{- end }}
+    env_file:
+      - .env
+{{- if or .Postgres .Redis }}
+    depends_on:
+{{- if .Postgres }}
+      postgres:
+        condition: service_healthy
+{{- end }}
+{{- if .Redis }}
+      redis:
+        condition: service_healthy
+{{- end }}
+{{- end }}
+
+{{- if and .LBEnabled (eq .LBType "nginx") }}
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+{{- if .SSL }}
+      - "443:443"
+{{- end }}
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+{{- if .SSL }}
+      - ./deploy/ssl:/etc/nginx/ssl:ro
+{{- end }}
+    depends_on:
+      - app
+{{- end }}
+
+{{- if and .LBEnabled (eq .LBType "traefik") }}
+
+  traefik:
+    image: traefik:v3.1
+    ports:
+      - "80:80"
+{{- if .SSL }}
+      - "443:443"
+{{- end }}
+    volumes:
+      - ./deploy/traefik.yaml:/etc/traefik/traefik.yaml:ro
+      - ./deploy/traefik-dynamic.yaml:/etc/traefik/dynamic.yaml:ro
+{{- if .SSL }}
+      - traefik_letsencrypt:/letsencrypt
+{{- end }}
+    depends_on:
+      - app
+{{- end }}
+
+{{- if .Postgres }}
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: {{ .DBName }}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d {{ .DBName }}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+{{- end }}
+
+{{- if .Redis }}
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+{{- end }}
+
+volumes:
+{{- if .Postgres }}
+  postgres_data:
+{{- end }}
+{{- if .Redis }}
+  redis_data:
+{{- end }}
+{{- if and .LBEnabled (eq .LBType "traefik") .SSL }}
+  traefik_letsencrypt:
+{{- end }}

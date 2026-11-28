@@ -1,0 +1,70 @@
+
+{{- $rbac := .RBAC -}}
+{{- $wd := $rbac.WebDashboard -}}
+{{- $needUser := .DashNeedUser -}}
+{{- $uid := .UserIDType -}}
+{{- $cfg := .Config -}}
+{{- $mw := .Middleware -}}
+{{- $paths := .Paths -}}
+
+package dashboard
+
+import (
+	"net/http"
+	"github.com/go-chi/chi/v5"
+	repopkg "{{ $paths.Repository }}"
+
+	rbacpkg "{{ $paths.RBAC }}"
+	utilspkg "{{ $cfg.Project.Module }}/pkg/utils"
+{{- if $needUser }}
+	utilspkg "{{ $cfg.Project.Module }}/pkg/utils"
+{{- end }}
+)
+
+// RBACHandler renders the RBAC management page.
+type RBACHandler struct {
+	Store *repopkg.Store // sqlc store, passed in by routes (like the API controllers)
+	// kept so route registration can keep passing the service; this handler does not use it
+	rbacService *rbacpkg.RBACService
+}
+
+// NewRBACHandler creates a new RBAC dashboard handler.
+func NewRBACHandler(store *repopkg.Store, rbacService *rbacpkg.RBACService) *RBACHandler {
+	return &RBACHandler{
+		Store: store,
+		rbacService: rbacService,
+	}
+}
+
+{{- if or .DashPagesManageRoles .DashPagesManageOverrides }}
+
+// ShowRBACManagement renders the RBAC management page.
+// The page talks to the API controller at apiBase for everything it reads or changes.
+func (h *RBACHandler) ShowRBACManagement(w http.ResponseWriter, r *http.Request) {
+	renderContext := map[string]any{
+		"title":           "RBAC Management",
+		"apiBase":         "{{ $rbac.Controller.BasePath }}",
+		"basePath":        "{{ .DashBasePath }}",
+		"manageRoles":     {{ if .DashPagesManageRoles }}true{{ else }}false{{ end }},
+		"manageOverrides": {{ if .DashPagesManageOverrides }}true{{ else }}false{{ end }},
+	}
+{{- if $needUser }}
+	userID := utilspkg.Locals[{{ $uid.GoType }}](r, "user_id")
+	if userID {{ $uid.ZeroCheck }} {
+		if store := h.Store; store != nil {
+			if user, err := store.AuthGetUserByID(r.Context(), userID); err == nil {
+				renderContext["user"] = user
+			}
+		}
+	}
+{{- end }}
+{{- if and $mw $mw.CSRF.Enabled }}
+
+	if token := utilspkg.CSRFToken(r, "{{ $mw.CSRF.ContextKey }}"); token != "" {
+		renderContext["csrfToken"] = token
+	}
+{{- end }}
+
+	utilspkg.Render(w, "admin_rbac", renderContext); return
+}
+{{- end }}

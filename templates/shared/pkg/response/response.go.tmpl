@@ -1,0 +1,147 @@
+
+{{- $cfg := .Config -}}
+{{- $dbImport := .DBImportPath -}}
+{{- $m := .Model -}}
+
+package response
+
+import (
+{{- if .NeedsJSONImport }}
+        "encoding/json"
+{{- end }}
+        "{{ $dbImport }}"
+)
+
+{{ range .BespokeStructs -}}
+{{- $s := . -}}
+// {{ $s.Name }} is the typed view of the {{ $s.RelName }} preloaded
+// relation. The sqlc row carries it as json.RawMessage; the converter
+// Unmarshals it into this struct.
+type {{ $s.Name }} struct {
+{{- range $s.Fields }}
+        {{- if .IsTimeField }}
+        {{ .Name }} {{ if .OmitEmpty }}*{{ end }}string `json:"{{ .JSONName }}{{ if .OmitEmpty }},omitempty{{ end }}"`
+        {{- else }}
+        {{ .Name }} {{ .Type }} `json:"{{ .JSONName }}{{ if .OmitEmpty }},omitempty{{ end }}"`
+        {{- end }}
+{{- end }}
+{{- range $s.Nested }}
+        {{- if eq .RelType "list" }}
+        {{ .Name }} []{{ .ResponseStruct }} `json:"{{ .JSONName }},omitempty"`
+        {{- else }}
+        {{ .Name }} *{{ .ResponseStruct }} `json:"{{ .JSONName }},omitempty"`
+        {{- end }}
+{{- end }}
+}
+
+{{ end -}}
+
+{{ range .EndpointResponses -}}
+{{- $resp := . -}}
+// {{ $resp.Struct }} is the response for {{ $m.Name }} ({{ $resp.Struct }}).
+// This is NOT an alias of the sqlc row — it is a real struct so that:
+//   - hidden fields (Password, Token, ...) are physically absent from the
+//     SELECT AND from the response struct — only fields listed in
+//     `fields:` are emitted;
+//   - time fields are exposed as RFC3339 strings, not time.Time;
+//   - preloaded relations are typed structs, not json.RawMessage bytes.
+type {{ $resp.Struct }} struct {
+{{- range $resp.Fields }}
+        {{- if .IsTimeField }}
+        {{ .Name }} {{ if .OmitEmpty }}*{{ end }}string `json:"{{ .JSONName }}{{ if .OmitEmpty }},omitempty{{ end }}"`
+        {{- else }}
+        {{ .Name }} {{ .Type }} `json:"{{ .JSONName }}{{ if .OmitEmpty }},omitempty{{ end }}"`
+        {{- end }}
+{{- end }}
+{{- range $resp.Relations }}
+        {{- if .Bespoke }}
+        {{- if eq .RelType "list" }}
+        {{ .Name }} []{{ .ResponseStruct }} `json:"{{ .JSONName }},omitempty"`
+        {{- else }}
+        {{ .Name }} *{{ .ResponseStruct }} `json:"{{ .JSONName }},omitempty"`
+        {{- end }}
+        {{- else }}
+        {{ .Name }} json.RawMessage `json:"{{ .JSONName }},omitempty"`
+        {{- end }}
+{{- end }}
+}
+
+// To{{ $resp.Struct }} converts a sqlc row into a typed {{ $resp.Struct }}.
+//
+// Preloaded relations arrive as json.RawMessage (one column per relation —
+// the value is the json_agg(...) or to_json(...) result from the correlated
+// subquery in queries.sql). They are Unmarshalled here into typed nested
+// structs. Unmarshal failures are silently skipped so a single bad row of
+// one relation never breaks the whole response — log them yourself if you
+// want visibility.
+func To{{ $resp.Struct }}(r {{ $resp.RowType }}) {{ $resp.Struct }} {
+        out := {{ $resp.Struct }}{
+{{- range $resp.Fields }}
+        {{- if .IsTimeField }}
+                {{- if eq .OriginalType "*time.Time" }}
+                {{ .Name }}: formatTimePtr(r.{{ .FromField }}),
+                {{- else }}
+                {{ .Name }}: formatTime(r.{{ .FromField }}),
+                {{- end }}
+        {{- else if .NeedsUnmarshal }}
+                {{ .Name }}: {{ if not .Ptr }}r.{{ .FromField }},{{ end }}
+        {{- else }}
+                {{ .Name }}: r.{{ .FromField }},
+        {{- end }}
+{{- end }}
+        }
+{{- range $resp.Fields }}
+        {{- if .NeedsUnmarshal }}
+        {{- if .Ptr }}
+        if len(r.{{ .FromField }}) > 0 {
+                var val {{ trim_prefix .Type "*" }}
+                if err := json.Unmarshal(r.{{ .FromField }}, &val); err == nil {
+                        out.{{ .Name }} = &val
+                }
+        }
+        {{- else }}
+        if len(r.{{ .FromField }}) > 0 {
+                _ = json.Unmarshal(r.{{ .FromField }}, &out.{{ .Name }})
+        }
+        {{- end }}
+        {{- end }}
+{{- end }}
+{{- range $resp.Relations }}
+        {{- if .Bespoke }}
+        {{- if eq .RelType "list" }}
+        if len(r.{{ .Name }}) > 0 {
+                var items []{{ .ResponseStruct }}
+                if err := json.Unmarshal(r.{{ .Name }}, &items); err == nil {
+                        out.{{ .Name }} = items
+                }
+        }
+        {{- else }}
+        if len(r.{{ .Name }}) > 0 {
+                var item {{ .ResponseStruct }}
+                if err := json.Unmarshal(r.{{ .Name }}, &item); err == nil {
+                        out.{{ .Name }} = &item
+                }
+        }
+        {{- end }}
+        {{- else }}
+        if len(r.{{ .Name }}) > 0 {
+                out.{{ .Name }} = r.{{ .Name }}
+        }
+        {{- end }}
+{{- end }}
+        return out
+}
+{{- if .ConverterListName }}
+
+// {{ .ConverterListName }} converts a slice of sqlc rows into a slice
+// of {{ .Struct }}.
+func {{ .ConverterListName }}(rows []{{ .RowType }}) []{{ .Struct }} {
+        out := make([]{{ .Struct }}, len(rows))
+        for i := range rows {
+                out[i] = To{{ .Struct }}(rows[i])
+        }
+        return out
+}
+{{- end }}
+
+{{ end }}

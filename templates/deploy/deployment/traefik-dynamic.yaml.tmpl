@@ -1,0 +1,29 @@
+{{- $app := . -}}
+http:
+{{- if .RLRaw }}
+  middlewares:
+    ratelimit:
+      rateLimit:
+        average: {{ .RLCount }}
+        period: {{ .RLPeriod }}
+        burst: {{ .RLBurst }}
+{{- end }}
+  routers:
+    app:
+      rule: "Host(`{{ .Host }}`)"
+      entryPoints:
+        - {{ if .SSL }}websecure{{ else }}web{{ end }}
+      service: app
+{{- if .RLRaw }}
+      middlewares:
+        - ratelimit
+{{- end }}
+{{- if .SSL }}
+      tls:
+        certResolver: letsencrypt
+{{- end }}
+  services:
+    app:
+      loadBalancer:
+        servers:
+          - url: "http://app:{{ .Port }}"

@@ -1,0 +1,289 @@
+{{- $scan := .Scanning -}}
+{{- $sca := $scan.SCA -}}
+{{- $sast := $scan.SAST -}}
+{{- $secrets := $scan.Secrets -}}
+{{- $container := $scan.Container -}}
+{{- $iac := $scan.IAC -}}
+{{- $lic := $scan.Licenses -}}
+{{- $sbom := $scan.SBOM -}}
+{{- $sonar := $scan.SonarQube -}}
+{{- $goVer := .GoVersion -}}
+{{- $image := .ImageName -}}
+{{- $threshold := .ContainerThreshold -}}
+{{- $fmt := .SBOMFormat -}}
+name: Security Scanning
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  security-events: write
+
+env:
+  GO_VERSION: '{{ $goVer }}'
+
+jobs:
+{{- if and $sca $sca.Enabled }}
+{{- range $sca.Tools }}
+{{- if eq . "govulncheck" }}
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "{{ $goVer }}"
+      - name: Run govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...
+{{- end }}
+{{- if eq . "trivy" }}
+  trivy-sca:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Trivy vulnerability scanner (repo)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          format: sarif
+          output: trivy-sca-results.sarif
+      - name: Upload to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy-sca-results.sarif
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- if and $sast $sast.Enabled }}
+{{- range $sast.Tools }}
+{{- if eq . "gosec" }}
+  gosec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Gosec Security Scanner
+        uses: securego/gosec@v2.22.0
+        with:
+          args: '-no-fail -conf .gosec.json -fmt sarif -out gosec-results.sarif ./...'
+      - name: Upload gosec results
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: gosec-results.sarif
+{{- end }}
+{{- if eq . "semgrep" }}
+  semgrep:
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Semgrep
+        run: semgrep scan --config .semgrep.yml --config p/golang --error --metrics=off
+{{- end }}
+{{- if eq . "codeql" }}
+  codeql:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "{{ $goVer }}"
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: go
+      - uses: github/codeql-action/autobuild@v3
+      - uses: github/codeql-action/analyze@v3
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- if and $secrets $secrets.Enabled }}
+{{- range $secrets.Tools }}
+{{- if eq . "trufflehog" }}
+  trufflehog:
+    runs-on: ubuntu-latest
+    continue-on-error: {{ if $secrets.FailOnFind }}false{{ else }}true{{ end }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: TruffleHog (pull request diff)
+        if: github.event_name == 'pull_request'
+        uses: trufflesecurity/trufflehog@v3.88.0
+        with:
+          path: ./
+          base: "GITHUB_BASE_SHA"
+          head: HEAD
+          extra_args: --only-verified
+      - name: TruffleHog (full scan)
+        if: github.event_name != 'pull_request'
+        uses: trufflesecurity/trufflehog@v3.88.0
+        with:
+          path: ./
+          extra_args: --only-verified
+{{- end }}
+{{- if eq . "detect-secrets" }}
+  detect-secrets:
+    runs-on: ubuntu-latest
+    continue-on-error: {{ if $secrets.FailOnFind }}false{{ else }}true{{ end }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install detect-secrets
+      - run: git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- if and $container $container.Enabled }}
+  container-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t {{ $image }}:scan .
+{{- range $container.Tools }}
+{{- if eq . "trivy" }}
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: '{{ $image }}:scan'
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: '{{ $threshold }}'
+{{- end }}
+{{- if eq . "grype" }}
+      - name: Grype scan
+        uses: anchore/scan-action@v6
+        with:
+          image: '{{ $image }}:scan'
+          fail-build: true
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- if and $iac $iac.Enabled }}
+  iac-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+{{- range $iac.Tools }}
+{{- if eq . "checkov" }}
+      - name: Run Checkov
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: k8s/
+          framework: kubernetes
+          output_format: sarif
+          output_file_path: reports/
+      - name: Upload Checkov results
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: reports/results_sarif.sarif
+{{- end }}
+{{- if eq . "kubeconform" }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "{{ $goVer }}"
+      - name: Kubeconform
+        run: |
+          go install github.com/yannh/kubeconform/cmd/kubeconform@latest
+          kubectl kustomize k8s/ | "$(go env GOPATH)/bin/kubeconform" -strict -summary -ignore-missing-schemas
+{{- end }}
+{{- if eq . "kube-score" }}
+      - name: kube-score
+        run: |
+          go install github.com/zegl/kube-score/cmd/kube-score@latest
+          kubectl kustomize k8s/ | "$(go env GOPATH)/bin/kube-score" score -
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- if and $lic $lic.Enabled }}
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "{{ $goVer }}"
+      - name: Check licenses
+        run: |
+          go install github.com/google/go-licenses@latest
+{{- if $lic.Allowed }}
+          "$(go env GOPATH)/bin/go-licenses" check ./... --allowed_licenses={{ join $lic.Allowed "," }}
+{{- else }}
+          "$(go env GOPATH)/bin/go-licenses" check ./... --disallowed_types=forbidden,restricted
+{{- end }}
+{{- end }}
+
+{{- if and $sbom $sbom.Enabled }}
+  sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+{{- range $sbom.Tools }}
+{{- if eq . "syft" }}
+      - uses: anchore/sbom-action@v0
+        with:
+          format: {{ $fmt }}
+          output-file: sbom.json
+          upload-artifact: false
+{{- end }}
+{{- if eq . "trivy" }}
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: {{ if hasPrefix $fmt "cyclonedx" }}cyclonedx{{ else }}spdx-json{{ end }}
+          output: sbom.json
+{{- end }}
+{{- end }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.json
+{{- end }}
+
+{{- if and $sonar $sonar.Enabled }}
+  sonarqube:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "{{ $goVer }}"
+      - run: go test ./... -coverprofile=coverage.out
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: "SECRETS_{{ or2 $sonar.TokenEnv "SONAR_TOKEN" }}"
+          SONAR_HOST_URL: "SECRETS_{{ or2 $sonar.HostEnv "SONAR_HOST" }}"
+        with:
+          args: -Dsonar.qualitygate.wait=true
+{{- end }}

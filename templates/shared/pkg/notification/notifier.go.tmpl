@@ -1,0 +1,195 @@
+{{- if .NotificationsEnabled -}}
+{{- $T := .NotificationTable -}}
+{{- $uid := .UserIDType -}}
+{{- $paths := .Paths -}}
+{{- $cfg := .Config -}}
+{{- $ctx := . -}}
+
+package notification
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"{{ $paths.Config }}"
+	"{{ $paths.DB }}"
+	repopkg "{{ $paths.Repository }}"
+{{- if .PushEnabled }}
+	fcmpkg "{{ $paths.FCM }}"
+{{- end }}
+)
+
+var (
+	WsBroadcastHook  func(userID {{ $uid.GoType }}, msg map[string]interface{})
+	IsUserOnlineHook func(userID {{ $uid.GoType }}) bool
+)
+
+// GlobalNotify persists a notification to the DB via the sqlc Store, optionally
+// broadcasts via WebSocket, and optionally sends an FCM push — all driven by the
+// push triggers in the YAML config.
+//
+// store      — the sqlc Store (repository layer); nil = skip DB persist
+// notif      — the notification fields as a map (keys are snake_case column names)
+// pushToken  — the user's FCM token (nil if unknown)
+// ctx        — the request context
+func GlobalNotify(store *repopkg.Store, notif map[string]interface{}, pushToken *string, ctx context.Context) {
+{{- if .NotificationsEnabled }}
+	dbNotif := db.CreateNotificationParams{}
+{{- range $T.InsertColumns }}
+	if v, ok := notif["{{ .Column }}"].({{ .GoType }}); ok { dbNotif.{{ .Name }} = v }
+{{- end }}
+	if store != nil {
+		if _, err := store.CreateNotification(ctx, dbNotif); err != nil {
+			log.Printf("GlobalNotify: failed to persist notification: %v", err)
+		}
+	}
+{{- else }}
+	// notifications.enabled = false — skipping DB persist
+{{- end }}
+
+{{- if and .WebSocketEnabled .Notifications.WebSocket.Enabled }}
+	isOnline := false
+	userID, _ := notif["user_id"].({{ $uid.GoType }})
+	if IsUserOnlineHook != nil {
+		isOnline = IsUserOnlineHook(userID)
+	}
+	if isOnline && WsBroadcastHook != nil {
+		go WsBroadcastHook(userID, notif)
+	}
+{{- end }}
+
+{{- if .PushEnabled }}
+	if pushToken != nil && *pushToken != "" {
+{{- range .PushTriggers }}
+		{
+			sendPush := false
+{{- if eq .Condition "always" }}
+			sendPush = true
+{{- else if eq .Condition "user_offline" }}
+{{- if and $.WebSocketEnabled $.Notifications.WebSocket.Enabled }}
+			sendPush = !isOnline
+{{- else }}
+			sendPush = true
+{{- end }}
+{{- else if eq .Condition "custom" }}
+			sendPush = true
+{{- end }}
+			if sendPush {
+				title, _ := notif["title"].(string)
+				message, _ := notif["message"].(string)
+				token := *pushToken
+				go func() {
+					if err := fcmpkg.SendToDevice(config.FCM, token, title, message); err != nil {
+						log.Printf("GlobalNotify: FCM push failed: %v", err)
+					}
+				}()
+			}
+		}
+{{- end }}
+	}
+{{- end }}
+}
+
+// TriggerNotification checks if any configured trigger matches the given event,
+// and if so, creates a notification via GlobalNotify. The store is passed so the
+// notification is persisted via sqlc (no GORM).
+//
+// store — the sqlc Store (repository layer)
+// event — the event name (e.g. "message_sent", "order_created")
+// data  — the event payload (keys depend on the trigger's notification templates)
+func TriggerNotification(store *repopkg.Store, event string, data map[string]interface{}) {
+{{- if .Triggers }}
+	switch event {
+{{- range .Triggers }}
+{{- if not .Enabled }}
+{{- else }}
+	case "{{ .Event }}":
+		{
+			shouldTrigger := false
+{{- if eq .Condition "always" }}
+			shouldTrigger = true
+{{- else if eq .Condition "receiver_offline" }}
+			if receiverID, ok := toUserID(data["receiver_id"]); ok && receiverID != {{ $uid.ZeroValue }} {
+{{- if and $.WebSocketEnabled $.Notifications.WebSocket.Enabled }}
+				if IsUserOnlineHook != nil {
+					shouldTrigger = !IsUserOnlineHook(receiverID)
+				} else {
+					shouldTrigger = true
+				}
+{{- else }}
+				shouldTrigger = true
+{{- end }}
+			}
+{{- else if eq .Condition "custom" }}
+			shouldTrigger = true
+{{- end }}
+
+			if shouldTrigger {
+				userID := {{ $uid.GoType }}({{ $uid.ZeroValue }})
+				if rid, ok := toUserID(data["receiver_id"]); ok && rid != {{ $uid.ZeroValue }} {
+					userID = rid
+				} else if uidv, ok := toUserID(data["user_id"]); ok {
+					userID = uidv
+				}
+
+				if userID != {{ $uid.ZeroValue }} {
+					notif := map[string]interface{}{
+						"user_id": userID,
+						"title":   fmt.Sprintf("{{ .Notification.TitleTemplate }}"),
+						"message": fmt.Sprintf("{{ .Notification.MessageTemplate }}"),
+						"type":    "{{ .Notification.Type }}",
+					}
+{{- if .Notification.ReferenceIDField }}
+					if refID, ok := toUserID(data["{{ .Notification.ReferenceIDField }}"]); ok && refID != {{ $uid.ZeroValue }} {
+						notif["reference_id"] = &refID
+					}
+{{- end }}
+{{- if .Notification.ReferenceType }}
+					refType := "{{ .Notification.ReferenceType }}"
+					notif["reference_type"] = &refType
+{{- end }}
+
+					// Look up the user's FCM token via the sqlc Store.
+					var fcmToken *string
+					if store != nil {
+						if user, err := store.AuthGetUserByID(ctx, userID); err == nil {
+							fcmToken = user.FCMToken
+						}
+					}
+					GlobalNotify(store, notif, fcmToken, context.Background())
+				}
+			}
+		}
+{{- end }}
+{{- end }}
+	}
+{{- else }}
+	// No triggers configured — TriggerNotification is a no-op.
+	_ = store
+	_ = event
+	_ = data
+{{- end }}
+}
+
+{{- if $uid.IsNumeric }}
+func toUserID(v interface{}) (int64, bool) {
+	switch val := v.(type) {
+	case int:
+		return int64(val), val >= 0
+	case int64:
+		return val, val >= 0
+	case float64:
+		return int64(val), val >= 0
+	}
+	return 0, false
+}
+{{- else }}
+func toUserID(v interface{}) (string, bool) {
+	if s, ok := v.(string); ok && s != "" {
+		return s, true
+	}
+	return "", false
+}
+{{- end }}
+{{- end }}

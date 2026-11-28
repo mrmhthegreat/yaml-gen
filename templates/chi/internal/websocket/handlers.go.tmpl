@@ -1,0 +1,250 @@
+{{- $uid := .UserIDType -}}
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+{{- $ctx := . -}}
+{{- if .WebSocket.Enabled -}}
+{{- if eq .WebSocket.HandlerType "unified" -}}
+
+package websocket
+
+import (
+        "context"
+        "fmt"
+        "log"
+        "time"
+
+        "github.com/bytedance/sonic"
+        "github.com/gorilla/websocket"
+        "github.com/go-chi/chi/v5"
+
+        "{{ $paths.DB }}"
+        repopkg "{{ $paths.Repository }}"
+{{- if .NotifyWSOn }}
+        notifpkg "{{ $paths.Notification }}"
+{{- end }}
+)
+
+// WSHandler holds the sqlc Store and provides WebSocket handler methods.
+// The Store is passed from the route registration — NO GORM, NO context helper.
+type WSHandler struct {
+        Store *repopkg.Store
+}
+
+// NewWSHandler creates a new WSHandler with the given Store.
+func NewWSHandler(store *repopkg.Store) *WSHandler {
+        return &WSHandler{Store: store}
+}
+
+// UnifiedWebSocketHandler handles all real-time connections via a single multiplexed endpoint.
+func (h *WSHandler) UnifiedWebSocketHandler(c *websocket.Conn) {
+        userID, err := AuthenticateDedicatedWS(c)
+        if err != nil {
+                _ = c.WriteJSON(map[string]interface{}{"error": err.Error()})
+                c.Close()
+                return
+        }
+        role := GetUserRole(c)
+        safeConn := NewSafeConn(c)
+        _ = role
+
+        // Register to default pool (user_id keyed).
+{{- range .Pools }}
+{{- if and (eq .KeyBy "user_id") (eq .Role $.DefaultRole) }}
+        userConn := &UserConn{UserID: userID, Conn: safeConn}
+        Hub.register{{ .Name | title }} <- userConn
+        defer func() { Hub.unregister{{ .Name | title }} <- userConn }()
+{{- end }}
+{{- end }}
+{{- range .Pools }}
+{{- if and (eq .KeyBy "user_id") (ne .Role $.DefaultRole) }}
+        if role == "{{ .Role }}" {
+                nc := &UserConn{UserID: userID, Conn: safeConn}
+                Hub.register{{ .Name | title }} <- nc
+                defer func() { Hub.unregister{{ .Name | title }} <- nc }()
+        }
+{{- end }}
+{{- end }}
+
+{{- if .PresenceBroadcastOnConnect }}
+        Hub.BroadcastStatus(userID, true)
+{{- end }}
+
+        for {
+                var msg map[string]interface{}
+                if err := safeConn.ReadJSON(&msg); err != nil {
+                        break
+                }
+                eventType, ok := msg["type"].(string)
+                if !ok {
+                        continue
+                }
+                switch eventType {
+{{- range .Events }}
+                case "{{ .Name }}":
+{{- if and (eq .HandlerType "chat_message") $.ChatWSOn }}
+                        h.handleChatMessage(r.Context(), msg, userID, safeConn)
+{{- else if eq .HandlerType "custom" }}
+                        // TODO: call {{ .CustomHandler }}(msg, userID, safeConn)
+{{- else }}
+                        h.handleGenericEvent(r.Context(), "{{ .Name }}", msg, userID, safeConn)
+{{- end }}
+{{- end }}
+                default:
+                        log.Printf("Unknown WebSocket event type: %s", eventType)
+                        _ = safeConn.WriteJSON(map[string]interface{}{"error": "unknown_event_type", "type": eventType})
+                }
+        }
+
+{{- if .PresenceBroadcastOnDisconnect }}
+        Hub.BroadcastStatus(userID, false)
+{{- end }}
+}
+
+{{- if .ChatWSOn }}
+
+// handleChatMessage handles a chat message event via the sqlc Store (no GORM).
+func (h *WSHandler) handleChatMessage(ctx context.Context, msg map[string]interface{}, userID {{ $uid.GoType }}, conn WSWriter) {
+        // Extract conversation ID — DYNAMIC type derived from the chat table's PK column.
+{{- if .ConversationIDIsString }}
+        conversationID, _ := msg["conversation_id"].(string)
+        if conversationID == {{ .ConversationIDZero }} {
+                _ = conn.WriteJSON(map[string]interface{}{"error": "conversation_id is required"})
+                return
+        }
+{{- else }}
+        conversationIDFloat, _ := msg["conversation_id"].(float64)
+        conversationID := {{ .ConversationIDGoType }}(conversationIDFloat)
+        if conversationID == {{ .ConversationIDZero }} {
+                _ = conn.WriteJSON(map[string]interface{}{"error": "conversation_id is required"})
+                return
+        }
+{{- end }}
+        content, _ := msg["content"].(string)
+        if content == "" {
+                _ = conn.WriteJSON(map[string]interface{}{"error": "content is required"})
+                return
+        }
+
+        // Fetch the conversation via sqlc Store (not GORM).
+        conversation, err := h.Store.ChatGetConversation(ctx, conversationID)
+        if err != nil {
+                log.Printf("Conversation %s not found", conversationID)
+                _ = conn.WriteJSON(map[string]interface{}{"error": "conversation not found"})
+                return
+        }
+
+        // Ownership check.
+        isParticipant := conversation.UserID == userID
+        if conversation.ReceiverID != nil && *conversation.ReceiverID == userID {
+                isParticipant = true
+        }
+        if !isParticipant {
+                _ = conn.WriteJSON(map[string]interface{}{"error": "unauthorized"})
+                return
+        }
+
+        // Determine sender type.
+        senderType := "user"
+        if role, ok := msg["role"].(string); ok && role != "" && role != "{{ .DefaultRole }}" {
+                senderType = "admin"
+        }
+
+        // Create the message via sqlc Store.
+        createParams := db.ChatCreateMessageParams{
+                ConversationID: conversationID,
+                SenderID:       userID,
+                SenderType:     senderType,
+                Content:        content,
+        }
+        createdMsg, err := h.Store.ChatCreateMessage(ctx, createParams)
+        if err != nil {
+                log.Println("Error creating chat message:", err)
+                _ = conn.WriteJSON(map[string]interface{}{"error": "failed to create message"})
+                return
+        }
+
+        // Touch the conversation (update last_message + updated_at).
+        _ = h.Store.ChatTouchConversation(ctx, db.ChatTouchConversationParams{
+                ID:          conversationID,
+                LastMessage: content,
+        })
+
+        // Broadcast to the other participant.
+        Hub.BroadcastToUser(conversation.UserID, map[string]interface{}{
+                "type":    "message_sent",
+                "message": createdMsg,
+        })
+        if conversation.ReceiverID != nil {
+                Hub.BroadcastToUser(*conversation.ReceiverID, map[string]interface{}{
+                        "type":    "message_sent",
+                        "message": createdMsg,
+                })
+        }
+
+{{- if .NotifyWSOn }}
+        // Trigger notification.
+        triggerData := map[string]interface{}{
+                "conversation_id": conversationID,
+                "user_id":         userID,
+                "content":         content,
+        }
+        if conversation.ReceiverID != nil {
+                triggerData["receiver_id"] = *conversation.ReceiverID
+        }
+        notifpkg.TriggerNotification(h.Store, "message_sent", triggerData)
+{{- end }}
+
+        _ = conn.WriteJSON(map[string]interface{}{
+                "success": true,
+                "message": createdMsg,
+        })
+}
+{{- end }}
+
+// handleGenericEvent handles generic (non-chat) events.
+func (h *WSHandler) handleGenericEvent(ctx context.Context, eventType string, msg map[string]interface{}, userID {{ $uid.GoType }}, conn WSWriter) {
+        log.Printf("Generic event '%s' from user %v", eventType, userID)
+        msg["type"] = eventType
+        msg["sender_id"] = userID
+        _ = ctx
+
+{{- range .Events }}
+{{- if and (ne .HandlerType "chat_message") (ne .HandlerType "custom") }}
+        if eventType == "{{ .Name }}" {
+{{- if and .Persist $.NotifyWSOn }}
+                notifpkg.GlobalNotify(h.Store, map[string]interface{}{
+                        "user_id": userID,
+                        "title":   "Event: {{ .Name }}",
+                        "message": "New activity detected",
+                        "type":    "{{ .Name }}",
+                }, nil, ctx)
+{{- end }}
+{{- range .BroadcastTo }}
+{{- if eq . "all" }}
+                Hub.BroadcastAll(msg)
+{{- else if eq . "admins" }}
+                Hub.BroadcastToStaff(msg)
+{{- else if eq . "user" }}
+                if targetID, ok := msg["target_id"].({{ $uid.GoType }}); ok {
+                        Hub.BroadcastToUser({{ $uid.GoType }}(targetID), msg)
+                }
+{{- end }}
+{{- end }}
+                _ = conn.WriteJSON(map[string]interface{}{"success": true, "event": "{{ .Name }}"})
+                return
+        }
+{{- end }}
+{{- end }}
+
+        _ = conn.WriteJSON(map[string]interface{}{
+                "success": true,
+                "event":   eventType,
+                "note":    "Event received but no specific handler configured",
+        })
+}
+
+// keep sonic import alive (used by hub.go for JSON marshaling)
+var _ = sonic.Marshal
+var _ = time.Now
+{{- end }}
+{{- end }}

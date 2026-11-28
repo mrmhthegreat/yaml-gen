@@ -1,0 +1,131 @@
+{{- $s3 := .S3 -}}
+
+package storage
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
+)
+
+// S3Config configures the S3 / S3-compatible (MinIO, R2, Spaces ...) provider.
+type S3Config struct {
+	Endpoint         string // blank = AWS (s3.amazonaws.com)
+	Region           string
+	Bucket           string
+	AccessKeyID       string
+	SecretAccessKey  string
+	UseSSL           bool
+}
+
+// S3ConfigFromEnv reads the settings from the env vars named in the generator config:
+// {{ $s3.EndpointEnv }}, {{ $s3.RegionEnv }}, {{ $s3.BucketEnv }},
+// {{ $s3.AccessKeyIDEnv }}, {{ $s3.SecretAccessKeyEnv }}, {{ $s3.UseSSLEnv }}.
+// USE_SSL defaults to true when unset or unparsable.
+func S3ConfigFromEnv() S3Config {
+	useSSL := true
+	if v := strings.TrimSpace(Getenv("{{ $s3.UseSSLEnv }}")); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			useSSL = b
+		}
+	}
+	return S3Config{
+		Endpoint:        Getenv("{{ $s3.EndpointEnv }}"),
+		Region:           Getenv("{{ $s3.RegionEnv }}"),
+		Bucket:           Getenv("{{ $s3.BucketEnv }}"),
+		AccessKeyID:      Getenv("{{ $s3.AccessKeyIDEnv }}"),
+		SecretAccessKey:  Getenv("{{ $s3.SecretAccessKeyEnv }}"),
+		UseSSL:           useSSL,
+	}
+}
+
+type S3Storage struct {
+	client   *minio.Client
+	bucket   string
+	endpoint string
+	region   string
+	useSSL   bool
+}
+
+func NewS3Storage(cfg S3Config) (*S3Storage, error) {
+	if cfg.Bucket == "" {
+		return nil, fmt.Errorf("storage/s3: bucket must not be empty (env {{ $s3.BucketEnv }})")
+	}
+	if cfg.Endpoint == "" {
+		cfg.Endpoint = "s3.amazonaws.com"
+	}
+	if cfg.Region == "" {
+		cfg.Region = "us-east-1"
+	}
+	client, err := minio.New(cfg.Endpoint, &minio.Options{
+		Creds:  credentials.NewStaticV4(cfg.AccessKeyID, cfg.SecretAccessKey, ""),
+		Secure: cfg.UseSSL,
+		Region: cfg.Region,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("storage/s3: create client: %w", err)
+	}
+	ctx := context.Background()
+	exists, err := client.BucketExists(ctx, cfg.Bucket)
+	if err != nil {
+		return nil, fmt.Errorf("storage/s3: check bucket: %w", err)
+	}
+	if !exists {
+		if err := client.MakeBucket(ctx, cfg.Bucket, minio.MakeBucketOptions{Region: cfg.Region}); err != nil {
+			return nil, fmt.Errorf("storage/s3: create bucket: %w", err)
+		}
+	}
+	return &S3Storage{client: client, bucket: cfg.Bucket, endpoint: cfg.Endpoint, region: cfg.Region, useSSL: cfg.UseSSL}, nil
+}
+
+func (s *S3Storage) Name() string { return "s3" }
+
+func (s *S3Storage) Upload(content io.Reader, key string, contentType string) (string, error) {
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	// A known size avoids minio's buffered multipart path for unknown-length streams.
+	size := int64(-1)
+	if l, ok := content.(interface{ Len() int }); ok {
+		size = int64(l.Len())
+	}
+	if _, err := s.client.PutObject(context.Background(), s.bucket, key, content, size,
+		minio.PutObjectOptions{ContentType: contentType}); err != nil {
+		return "", fmt.Errorf("storage/s3: upload %q: %w", key, err)
+	}
+	return s.publicBase() + key, nil
+}
+
+func (s *S3Storage) Delete(publicURL string) error {
+	if !s.Owns(publicURL) {
+		return fmt.Errorf("storage/s3: url %q is not in bucket %q", publicURL, s.bucket)
+	}
+	key := strings.TrimPrefix(publicURL, s.publicBase())
+	if err := s.client.RemoveObject(context.Background(), s.bucket, key, minio.RemoveObjectOptions{}); err != nil {
+		return fmt.Errorf("storage/s3: delete %q: %w", key, err)
+	}
+	return nil
+}
+
+func (s *S3Storage) LocalPath(string) *string { return nil }
+
+func (s *S3Storage) Owns(publicURL string) bool {
+	return strings.HasPrefix(publicURL, s.publicBase())
+}
+
+// publicBase is the URL prefix every object key is appended to.
+func (s *S3Storage) publicBase() string {
+	if strings.Contains(s.endpoint, "amazonaws.com") {
+		return fmt.Sprintf("https://%s.s3.%s.amazonaws.com/", s.bucket, s.region)
+	}
+	scheme := "http"
+	if s.useSSL {
+		scheme = "https"
+	}
+	return fmt.Sprintf("%s://%s/%s/", scheme, s.endpoint, s.bucket)
+}

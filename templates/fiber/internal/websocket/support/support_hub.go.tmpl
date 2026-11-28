@@ -1,0 +1,99 @@
+{{- $uid := .UserIDType -}}
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+{{- if .WebSocket.Enabled -}}
+{{- if eq .WebSocket.HandlerType "dedicated" -}}
+
+package support
+
+import (
+	"log"
+	"sync"
+	"time"
+	notifpkg "sandbox/shared/notification"
+
+    "github.com/gofiber/contrib/v3/websocket"
+	ws "{{ $cfg.Project.Module }}/internal/websocket"
+)
+
+{{- $defaultRole := .DefaultRole }}
+
+type Hub struct {
+{{- range .Pools }}
+{{- if and (ne .Role $defaultRole) (eq .KeyBy "connection") }}
+	{{ .Name }} map[*websocket.Conn]bool
+	register{{ .Name | title }}   chan *websocket.Conn
+	unregister{{ .Name | title }} chan *websocket.Conn
+{{- end }}
+{{- end }}
+	mu sync.RWMutex
+}
+
+var Default = Hub{
+{{- range .Pools }}
+{{- if and (ne .Role $defaultRole) (eq .KeyBy "connection") }}
+	{{ .Name }}: make(map[*websocket.Conn]bool),
+	register{{ .Name | title }}:   make(chan *websocket.Conn),
+	unregister{{ .Name | title }}: make(chan *websocket.Conn),
+{{- end }}
+{{- end }}
+}
+
+func (h *Hub) Run() {
+	for {
+		select {
+{{- range .Pools }}
+{{- if and (ne .Role $defaultRole) (eq .KeyBy "connection") }}
+		case conn := <-h.register{{ .Name | title }}:
+			h.mu.Lock()
+			h.{{ .Name }}[conn] = true
+			h.mu.Unlock()
+		case conn := <-h.unregister{{ .Name | title }}:
+			h.mu.Lock()
+			if _, ok := h.{{ .Name }}[conn]; ok {
+				delete(h.{{ .Name }}, conn)
+				conn.Close()
+			}
+			h.mu.Unlock()
+{{- end }}
+{{- end }}
+		}
+	}
+}
+
+func (h *Hub) BroadcastToRole(msg interface{}) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+{{- range .Pools }}
+{{- if and (ne .Role $defaultRole) (eq .KeyBy "connection") }}
+	for conn := range h.{{ .Name }} {
+		_ = conn.WriteJSON(msg)
+	}
+{{- end }}
+{{- end }}
+}
+
+func NotifyAdmins(msg interface{}) {
+	Default.mu.RLock()
+	defer Default.mu.RUnlock()
+{{- range .Pools }}
+{{- if and (ne .Role $defaultRole) (eq .KeyBy "connection") }}
+	for conn := range Default.{{ .Name }} {
+		_ = conn.WriteJSON(msg)
+	}
+{{- end }}
+{{- end }}
+}
+
+func Start() {
+{{- range .Pools }}
+{{- if and (ne .Role $defaultRole) (eq .KeyBy "connection") }}
+	ws.RegisterRoleBroadcaster("{{ .Role }}", &Default)
+{{- end }}
+{{- end }}
+	go Default.Run()
+	_ = log.Printf
+	_ = time.Now
+}
+{{- end }}
+{{- end }}

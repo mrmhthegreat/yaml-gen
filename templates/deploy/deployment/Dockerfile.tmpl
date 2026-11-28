@@ -1,0 +1,30 @@
+{{- $d := . -}}
+# Build stage
+FROM golang:{{ .GoVersion }}-alpine AS builder
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-w -s" -o server {{ .MainPackage }}
+
+{{- if .MultiStage }}
+# Runtime stage
+FROM alpine:{{ .AlpineVersion }}
+RUN apk --no-cache add ca-certificates tzdata
+WORKDIR /app
+COPY --from=builder /app/server .
+COPY --from=builder /app/{{ .ConfigFile }} .
+{{- range .CopyDirs }}
+COPY --from=builder /app/{{ . }} ./{{ . }}
+{{- end }}
+{{- else }}
+# Single stage (docker.multi_stage: false): the builder image is the runtime image
+RUN apk --no-cache add ca-certificates tzdata
+{{- end }}
+{{- if .HealthEnabled }}
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:{{ .Port }}{{ .HealthPath }} || exit 1
+{{- end }}
+EXPOSE {{ .Port }}
+USER 1000:1000
+CMD ["./server"]

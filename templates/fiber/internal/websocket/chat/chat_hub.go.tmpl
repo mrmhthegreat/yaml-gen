@@ -1,0 +1,170 @@
+{{- $uid := .UserIDType -}}
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+{{- $ctx := . -}}
+{{- if .WebSocket.Enabled -}}
+{{- if eq .WebSocket.HandlerType "dedicated" -}}
+
+package chat
+
+import (
+	"fmt"
+	"log"
+	"sync"
+	"time"
+
+	"{{ $paths.DB }}"
+	"{{ $paths.Config }}"
+	fcmpkg "{{ $paths.FCM }}"
+	"{{ $paths.Repository }}"
+	notifpkg "sandbox/shared/notification"
+
+	resppkg "{{ $paths.Response }}"
+	ws "{{ $cfg.Project.Module }}/internal/websocket"
+)
+
+type Hub struct {
+{{- range .Pools }}
+{{- if and (eq .KeyBy "user_id") (eq .Role $.DefaultRole) }}
+	{{ .Name }} map[{{ $uid.GoType }}]ws.WSWriter
+	register{{ .Name | title }}   chan *ws.UserConn
+	unregister{{ .Name | title }} chan *ws.UserConn
+{{- end }}
+{{- end }}
+	mu sync.RWMutex
+	Store *repopkg.Store
+}
+
+var Default = Hub{
+{{- range .Pools }}
+{{- if and (eq .KeyBy "user_id") (eq .Role $.DefaultRole) }}
+	{{ .Name }}: make(map[{{ $uid.GoType }}]ws.WSWriter),
+	register{{ .Name | title }}:   make(chan *ws.UserConn),
+	unregister{{ .Name | title }}: make(chan *ws.UserConn),
+{{- end }}
+{{- end }}
+}
+
+func (h *Hub) Run() {
+	for {
+		select {
+{{- range .Pools }}
+{{- if and (eq .KeyBy "user_id") (eq .Role $.DefaultRole) }}
+		case userConn := <-h.register{{ .Name | title }}:
+			h.mu.Lock()
+			h.{{ .Name }}[userConn.UserID] = userConn.Conn
+			h.mu.Unlock()
+{{- if $.PresenceBroadcastOnConnect }}
+			go h.BroadcastStatus(userConn.UserID, true)
+{{- end }}
+		case userConn := <-h.unregister{{ .Name | title }}:
+			h.mu.Lock()
+			if conn, ok := h.{{ .Name }}[userConn.UserID]; ok && conn == userConn.Conn {
+				delete(h.{{ .Name }}, userConn.UserID)
+				conn.Close()
+{{- if $.PresenceBroadcastOnDisconnect }}
+				go h.BroadcastStatus(userConn.UserID, false)
+{{- end }}
+			}
+			h.mu.Unlock()
+{{- end }}
+{{- end }}
+		}
+	}
+}
+
+{{- if .PresenceEnabled }}
+func (h *Hub) BroadcastStatus(userID {{ $uid.GoType }}, isOnline bool) {
+	ws.BroadcastToAllRoles(map[string]interface{}{
+		"type":      "status_update",
+		"user_id":   userID,
+		"is_online": isOnline,
+	})
+}
+{{- end }}
+
+func (h *Hub) SendOfflineNotification(userID {{ $uid.GoType }}, conversationID, content string) {
+	if h.Store == nil {
+		return
+	}
+	user, err := h.Store.AuthGetUserByID(context.Background(), userID)
+	if err != nil {
+		return
+	}
+	if user.FCMToken != nil && *user.FCMToken != "" {
+		data := map[string]string{"conversation_id": conversationID}
+		fcmpkg.SendPushNotification(*user.FCMToken, "New Message", content, data)
+	}
+}
+
+func (h *Hub) BroadcastToUser(userID {{ $uid.GoType }}, msg interface{}) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+{{- range .Pools }}
+{{- if and (eq .KeyBy "user_id") (eq .Role $.DefaultRole) }}
+	if userID != {{ $uid.ZeroValue }} {
+		if conn, online := h.{{ .Name }}[userID]; online {
+			_ = conn.WriteJSON(msg)
+		}
+	}
+{{- end }}
+{{- end }}
+}
+
+func (h *Hub) IsUserOnline(userID {{ $uid.GoType }}) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+{{- range .Pools }}
+{{- if and (eq .KeyBy "user_id") (eq .Role $.DefaultRole) }}
+	if _, ok := h.{{ .Name }}[userID]; ok {
+		return true
+	}
+{{- end }}
+{{- end }}
+	return false
+}
+
+func NotifyUser(msg interface{}) {
+{{- range .Pools }}
+{{- if and (eq .KeyBy "user_id") (eq .Role $.DefaultRole) }}
+	Default.mu.RLock()
+	for _, conn := range Default.{{ .Name }} {
+		_ = conn.WriteJSON(msg)
+	}
+	Default.mu.RUnlock()
+{{- end }}
+{{- end }}
+}
+
+func NotifyAdmins(msg interface{}) {
+	ws.BroadcastToAllRoles(msg)
+}
+
+func NotifyTargetUser(targetUserID {{ $uid.GoType }}, msg interface{}) {
+	Default.BroadcastToUser(targetUserID, msg)
+}
+
+func NotifyTargetUserAction(targetUserID {{ $uid.GoType }}, conversationID string, action string) {
+	Default.BroadcastToUser(targetUserID, map[string]interface{}{
+		"type":            action,
+		"conversation_id":  conversationID,
+		"target_user_id":  targetUserID,
+	})
+}
+
+func Start(store *repopkg.Store) {
+	Default.Store = store
+	ws.RegisterUserBroadcaster(&Default)
+{{- if .NotifyWSOn }}
+	notifpkg.WsBroadcastHook = func(userID {{ $uid.GoType }}, msg map[string]interface{}) {
+		Default.BroadcastToUser(userID, msg)
+	}
+	notifpkg.IsUserOnlineHook = Default.IsUserOnline
+{{- end }}
+	go Default.Run()
+	_ = fmt.Sprintf
+	_ = time.Now
+	_ = resppkg.Marshal
+}
+{{- end }}
+{{- end }}

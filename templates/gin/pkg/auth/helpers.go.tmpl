@@ -1,0 +1,142 @@
+
+{{- $auth := .Auth -}}
+{{- $redis := .Redis -}}
+{{- $paths := .Paths -}}
+
+package auth
+
+import (
+        "crypto/rand"
+        "encoding/base64"
+        "fmt"
+        "log"
+        "math/big"
+        "strings"
+        "time"
+
+        "github.com/gin-gonic/gin"
+        "github.com/spf13/viper"
+        "golang.org/x/crypto/bcrypt"
+)
+
+{{- if $auth.EmailPassword.Enabled }}
+
+// HashPassword hashes a password using bcrypt
+func HashPassword(password string) (string, error) {
+        bytes, err := bcrypt.GenerateFromPassword([]byte(password), {{ default (printf "%d" $auth.EmailPassword.BcryptCost) "14" }})
+        return string(bytes), err
+}
+
+// CheckPasswordHash compares a password with a hash
+func CheckPasswordHash(password, hash string) bool {
+        err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password))
+        return err == nil
+}
+
+{{- if gt $auth.EmailPassword.PasswordValidation.MinLength 0 }}
+
+// ValidatePassword validates password strength
+func ValidatePassword(password string) error {
+{{- $minLen := default (printf "%d" $auth.EmailPassword.PasswordValidation.MinLength) "8" }}
+        if len(password) < {{ $minLen }} {
+                return fmt.Errorf("password must be at least {{ $minLen }} characters")
+        }
+{{- if $auth.EmailPassword.PasswordValidation.RequireUppercase }}
+        if !strings.ContainsAny(password, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+                return fmt.Errorf("password must contain at least one uppercase letter")
+        }
+{{- end }}
+{{- if $auth.EmailPassword.PasswordValidation.RequireLowercase }}
+        if !strings.ContainsAny(password, "abcdefghijklmnopqrstuvwxyz") {
+                return fmt.Errorf("password must contain at least one lowercase letter")
+        }
+{{- end }}
+{{- if $auth.EmailPassword.PasswordValidation.RequireNumber }}
+        if !strings.ContainsAny(password, "0123456789") {
+                return fmt.Errorf("password must contain at least one number")
+        }
+{{- end }}
+{{- if $auth.EmailPassword.PasswordValidation.RequireSpecial }}
+        if !strings.ContainsAny(password, "!@#$%^&*()_+-=[]{}|;:,.<>?") {
+                return fmt.Errorf("password must contain at least one special character")
+        }
+{{- end }}
+        return nil
+}
+{{- end }}
+{{- end }}
+
+{{- if or $auth.EmailVerification.Enabled $auth.EmailPassword.ForgotPassword.Enabled }}
+
+// OTP local fallback (used only when Redis is disabled)
+var otpStore = make(map[string]OTPData)
+
+type OTPData struct {
+        Code      string
+        ExpiresAt time.Time
+}
+
+// GenerateOTP generates a random OTP
+func GenerateOTP() string {
+{{- $otpLen := default (printf "%d" $auth.EmailVerification.OTPLength) "6" }}
+        const otpLength = {{ $otpLen }}
+        const digits = "0123456789"
+
+        otp := make([]byte, otpLength)
+        for i := range otp {
+                num, _ := rand.Int(rand.Reader, big.NewInt(int64(len(digits))))
+                otp[i] = digits[num.Int64()]
+        }
+
+        return string(otp)
+}
+
+// StoreOTP stores an OTP for an email
+func StoreOTP(email, otp string) {
+{{- $otpExpiry := default $auth.EmailVerification.OTPExpiry "10m" }}
+        expiry, _ := time.ParseDuration("{{ $otpExpiry }}")
+{{- if and $redis $redis.Enabled }}
+        config.RedisCache.Set(config.Ctx, "otp:"+email, otp, expiry)
+{{- else }}
+        otpStore[email] = OTPData{
+                Code:      otp,
+                ExpiresAt: time.Now().Add(expiry),
+        }
+{{- end }}
+}
+
+// VerifyOTP verifies an OTP for an email
+func VerifyOTP(email, otp string) bool {
+{{- if and $redis $redis.Enabled }}
+        storedOTP, err := config.RedisCache.Get(config.Ctx, "otp:"+email).Result()
+        if err != nil || storedOTP != otp {
+                return false
+        }
+        config.RedisCache.Del(config.Ctx, "otp:"+email)
+        return true
+{{- else }}
+        data, exists := otpStore[email]
+        if !exists {
+                return false
+        }
+        if time.Now().After(data.ExpiresAt) {
+                delete(otpStore, email)
+                return false
+        }
+        if data.Code != otp {
+                return false
+        }
+        delete(otpStore, email)
+        return true
+{{- end }}
+}
+
+func DeleteOTP(email string) bool {
+{{- if and $redis $redis.Enabled }}
+        config.RedisCache.Del(config.Ctx, "otp:"+email)
+{{- else }}
+        delete(otpStore, email)
+{{- end }}
+        return true
+}
+{{- end }}

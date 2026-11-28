@@ -1,0 +1,63 @@
+{{- /* Sidebar — emitted ONCE. Iterates models with web_dashboard enabled. */ -}}
+<aside :class="sidebarToggle ? 'translate-x-0 lg:w-[90px]' : '-translate-x-full'" class="sidebar fixed left-0 top-0 z-9999 flex h-screen w-[290px] flex-col overflow-y-hidden border-r border-gray-200 bg-white px-5 dark:border-gray-800 dark:bg-black lg:static lg:translate-x-0">
+  <div :class="sidebarToggle ? 'justify-center' : 'justify-between'" class="flex items-center gap-2 pt-8 sidebar-header pb-7">
+    <a href="/">
+      <span class="logo" :class="sidebarToggle ? 'hidden' : ''">
+        <img class="dark:hidden" src="/static/image/desktop-logo.png" alt="Logo" />
+        <img class="hidden dark:block" src="/static/image/desktop-dark.png" alt="Logo" />
+      </span>
+      <img class="logo-icon" :class="sidebarToggle ? 'lg:block dark:hidden' : 'hidden'" src="/static/image/desktop-logo.png" alt="Logo" />
+      <img class="logo-icon" :class="sidebarToggle ? 'hidden dark:block' : 'hidden'" src="/static/image/desktop-dark.png" alt="Logo" />
+    </a>
+  </div>
+  <div class="flex flex-col overflow-y-auto duration-300 ease-linear no-scrollbar">
+    <nav>
+      <div>
+        <h3 class="mb-4 text-xs uppercase leading-[20px] text-gray-400">
+          <span class="menu-group-title" :class="sidebarToggle ? 'lg:hidden' : ''" x-text="trans.menu"></span>
+        </h3>
+        <ul class="flex flex-col gap-4 mb-6">
+          <li x-show="perms['dashboard.view'] || perms['admin.dashboard.view']">
+            <a href="{{.dashBase}}" class="menu-item group" :class="(selected === 'Dashboard') && (page === 'Dashboard') ? 'menu-item-active' : 'menu-item-inactive'">
+              <svg :class="(selected === 'Dashboard') ? 'menu-item-icon-active' : 'menu-item-icon-inactive'" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M5.5 3.25C4.25736 3.25 3.25 4.25736 3.25 5.5V8.99998C3.25 10.2426 4.25736 11.25 5.5 11.25H9C10.2426 11.25 11.25 10.2426 11.25 8.99998V5.5C11.25 4.25736 10.2426 3.25 9 3.25H5.5ZM4.75 5.5C4.75 5.08579 5.08579 4.75 5.5 4.75H9C9.41421 4.75 9.75 5.08579 9.75 5.5V8.99998C9.75 9.41419 9.41421 9.74998 9 9.74998H5.5C5.08579 9.74998 4.75 9.41419 4.75 8.99998V5.5ZM5.5 12.75C4.25736 12.75 3.25 13.7574 3.25 15V18.5C3.25 19.7426 4.25736 20.75 5.5 20.75H9C10.2426 20.75 11.25 19.7427 11.25 18.5V15C11.25 13.7574 10.2426 12.75 9 12.75H5.5ZM4.75 15C4.75 14.5858 5.08579 14.25 5.5 14.25H9C9.41421 14.25 9.75 14.5858 9.75 15V18.5C9.75 18.9142 9.41421 19.25 9 19.25H5.5C5.08579 19.25 4.75 18.9142 4.75 18.5V15ZM12.75 5.5C12.75 4.25736 13.7574 3.25 15 3.25H18.5C19.7426 3.25 20.75 4.25736 20.75 5.5V8.99998C20.75 10.2426 19.7426 11.25 18.5 11.25H15C13.7574 11.25 12.75 10.2426 12.75 8.99998V5.5ZM15 4.75C14.5858 4.75 14.25 5.08579 14.25 5.5V8.99998C14.25 9.41419 14.5858 9.74998 15 9.74998H18.5C18.9142 9.74998 19.25 9.41419 19.25 8.99998V5.5C19.25 5.08579 18.9142 4.75 18.5 4.75H15ZM15 12.75C13.7574 12.75 12.75 13.7574 12.75 15V18.5C12.75 19.7426 13.7574 20.75 15 20.75H18.5C19.7426 20.75 20.75 19.7427 20.75 18.5V15C20.75 13.7574 19.7426 12.75 18.5 12.75H15ZM14.25 15C14.25 14.5858 14.5858 14.25 15 14.25H18.5C18.9142 14.25 19.25 14.5858 19.25 15V18.5C19.25 18.9142 18.9142 19.25 18.5 19.25H15C14.5858 19.25 14.25 18.9142 14.25 18.5V15Z" fill="" /></svg>
+              <span class="menu-item-text" :class="sidebarToggle ? 'lg:hidden' : ''" x-text="trans.dashboard"></span>
+            </a>
+          </li>
+          {{- range $model := $.Models -}}
+          {{- if and $model.WebDashboard $model.WebDashboard.Enabled -}}
+          <li x-show="perms['{{ $model.Name | lower }}.view'] || perms['{{ $model.Name | lower }}.manage']">
+            <a href="{{.dashBase}}/{{ $model.Name | lower }}/" class="menu-item group" :class="(selected === '{{ $model.Name }}') && (page === '{{ $model.Name }}') ? 'menu-item-active' : 'menu-item-inactive'">
+              <svg :class="(selected === '{{ $model.Name }}') ? 'menu-item-icon-active' : 'menu-item-icon-inactive'" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M19.5 19.75C19.5 20.9926 18.4926 22 17.25 22H6.75C5.50736 22 4.5 20.9926 4.5 19.75V9.62105C4.5 9.02455 4.73686 8.45247 5.15851 8.03055L10.5262 2.65951C10.9482 2.23725 11.5207 2 12.1177 2H17.25C18.4926 2 19.5 3.00736 19.5 4.25V19.75ZM17.25 20.5C17.6642 20.5 18 20.1642 18 19.75V4.25C18 3.83579 17.6642 3.5 17.25 3.5H12.248L12.2509 7.49913C12.2518 8.7424 11.2442 9.75073 10.0009 9.75073H6V19.75C6 20.1642 6.33579 20.5 6.75 20.5H17.25ZM7.05913 8.25073L10.7488 4.55876L10.7509 7.5002C10.7512 7.91462 10.4153 8.25073 10.0009 8.25073H7.05913Z" fill="" /></svg>
+              <span class="menu-item-text" :class="sidebarToggle ? 'lg:hidden' : ''">{{ $model.Name }}</span>
+            </a>
+          </li>
+          {{- end -}}
+          {{- end -}}
+          {{- if or (and $.Config.Chat $.Config.Chat.Enabled) (and $.Config.RBAC $.Config.RBAC.Enabled) -}}
+          <li>
+            <h3 class="mb-4 mt-2 text-xs leading-[20px] text-gray-400 uppercase">
+              <span class="menu-group-title" :class="sidebarToggle ? 'lg:hidden' : ''">Features</span>
+            </h3>
+          </li>
+          {{- if and $.Config.Chat $.Config.Chat.Enabled -}}
+          <li x-show="perms['chat.view'] || perms['chat.manage']">
+            <a href="{{.dashBase}}/chat" class="menu-item group" :class="(selected === 'Chat') ? 'menu-item-active' : 'menu-item-inactive'">
+              <svg :class="(selected === 'Chat') ? 'menu-item-icon-active' : 'menu-item-icon-inactive'" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M4.00002 12.0957C4.00002 7.67742 7.58174 4.0957 12 4.0957C16.4183 4.0957 20 7.67742 20 12.0957C20 16.514 16.4183 20.0957 12 20.0957H5.06068L6.34317 18.8132C6.48382 18.6726 6.56284 18.4818 6.56284 18.2829C6.56284 18.084 6.48382 17.8932 6.34317 17.7526C4.89463 16.304 4.00002 14.305 4.00002 12.0957ZM12 2.5957C6.75332 2.5957 2.50002 6.849 2.50002 12.0957C2.50002 14.4488 3.35633 16.603 4.77303 18.262L2.71969 20.3154C2.50519 20.5299 2.44103 20.8525 2.55711 21.1327C2.6732 21.413 2.94668 21.5957 3.25002 21.5957H12C17.2467 21.5957 21.5 17.3424 21.5 12.0957C21.5 6.849 17.2467 2.5957 12 2.5957Z" fill="currentColor" /></svg>
+              <span class="menu-item-text" :class="sidebarToggle ? 'xl:hidden' : ''">Chat</span>
+            </a>
+          </li>
+          {{- end -}}
+          {{- if and $.Config.RBAC $.Config.RBAC.Enabled -}}
+          <li x-show="perms['system.rbac']">
+            <a href="{{.dashBase}}/rbac" class="menu-item group" :class="(selected === 'RBAC') ? 'menu-item-active' : 'menu-item-inactive'">
+              <svg :class="(selected === 'RBAC') ? 'menu-item-icon-active' : 'menu-item-icon-inactive'" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 1.5C9.51472 1.5 7.5 3.51472 7.5 6C7.5 8.48528 9.51472 10.5 12 10.5C14.4853 10.5 16.5 8.48528 16.5 6C16.5 3.51472 14.4853 1.5 12 1.5ZM9 6C9 4.34315 10.3431 3 12 3C13.6569 3 15 4.34315 15 6C15 7.65685 13.6569 9 12 9C10.3431 9 9 7.65685 9 6ZM7.5 13.5C5.01472 13.5 3 15.5147 3 18V21C3 21.4142 3.33579 21.75 3.75 21.75H20.25C20.6642 21.75 21 21.4142 21 21V18C21 15.5147 18.9853 13.5 16.5 13.5H7.5Z" fill="" /></svg>
+              <span class="menu-item-text" :class="sidebarToggle ? 'lg:hidden' : ''">RBAC</span>
+            </a>
+          </li>
+          {{- end -}}
+          {{- end -}}
+        </ul>
+      </div>
+    </nav>
+  </div>
+</aside>

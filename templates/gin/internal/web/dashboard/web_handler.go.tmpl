@@ -1,0 +1,524 @@
+
+{{- $dash := .Dash -}}
+{{- $uid := .UserIDType -}}
+{{- $paths := .Paths -}}
+
+package dashboard
+
+import (
+	"net/http"
+	"github.com/gin-gonic/gin"
+{{- if .Dash.NeedsNoRows }}
+        "database/sql"
+        "errors"
+{{- end }}
+{{- if .Dash.NeedsLog }}
+        "log"
+{{- end }}
+{{- if .Dash.NeedsTime }}
+        "time"
+{{- end }}
+
+        utilspkg "{{ .Config.Project.Module }}/pkg/utils"
+{{- if .Dash.NeedsSonic }}
+        "github.com/bytedance/sonic"
+{{- end }}
+{{- if .Dash.NeedsTypes }}
+        typespkg "{{ $.TypesImportPath }}"
+{{- end }}
+{{- if .Dash.RBACEnabled }}
+        rbacpkg "{{ $paths.RBAC }}"
+{{- end }}
+{{- if .Dash.NeedsDB }}
+        db "{{ $paths.DB }}"
+{{- end }}
+
+        repopkg "{{ $paths.Repository }}"
+)
+
+{{- /* ──────────────────────────────────────────────────────────────
+        require_db — the sqlc Store is injected at construction; keep
+        the db_connection_failed guard as a nil check.
+          ────────────────────────────────────────────────────────────── */ -}}
+{{- define "gin_require_db" }}
+        if h.Store == nil {
+                utilspkg.WebError(c, http.StatusInternalServerError, "db_connection_failed"); return
+        }
+{{- end -}}
+
+{{- /* ──────────────────────────────────────────────────────────────
+        require_auth — userID from the auth claim, or redirect to
+        login. Always declares userID (the Jinja else-branch intent).
+          ────────────────────────────────────────────────────────────── */ -}}
+{{- define "gin_require_auth" -}}
+{{- $ep := .ep }}{{ $uid := .uid }}{{ $h := .h }}
+{{- if $ep.NeedsClaim }}
+        userID := utilspkg.Locals[{{ $uid.GoType }}](c, "user_id")
+        if userID {{ $uid.ZeroCheck }} {
+                c.Redirect(http.StatusFound, "{{ $h.AuthRedirect }}"); return
+        }
+        _ = userID
+{{- else }}
+        var userID {{ $uid.GoType }}
+        _ = userID
+{{- end }}
+{{- end -}}
+
+{{- /* ──────────────────────────────────────────────────────────────
+        rbac_check_web — bypass role -> skip. full permission -> no
+        scoping. only ".own" permission -> ownerIDPtr = &userID.
+        neither -> 403. No defensive `var userID` needed: require_auth
+        always declares it.
+          ────────────────────────────────────────────────────────────── */ -}}
+{{- define "gin_rbac_check_web" -}}
+{{- $ep := .ep }}{{ $uid := .uid }}
+{{- if $ep.RBAC.Enabled }}
+{{- if not $ep.MiddlewareCaps.ProvidesUserID }}
+        c.String(http.StatusForbidden, "Access denied"); return
+{{- else }}
+{{- if $ep.MiddlewareCaps.ProvidesRole }}
+        role := utilspkg.Locals[string](c, "role"); hasRole := role != ""
+{{- else }}
+        role, hasRole := "", false
+{{- end }}
+        _, _ = role, hasRole
+{{- if $ep.Ownership.RBACDynamic }}
+        var ownerIDPtr *{{ $uid.GoType }}
+        _ = ownerIDPtr
+{{- end }}
+{{- if $ep.RBAC.BypassRole }}
+        if !hasRole || role != "{{ $ep.RBAC.BypassRole }}" {
+{{- end }}
+        switch {
+{{- if $ep.RBAC.FullPermissions }}
+        case {{ range $i, $perm := $ep.RBAC.FullPermissions }}{{ if $i }} || {{ end }}rbacpkg.HasPerm(role, userID, ctx, h.RBACService, "{{ $perm }}"){{ end }}:
+                // full access, no ownership scoping
+{{- end }}
+{{- if $ep.RBAC.OwnPermissions }}
+        case {{ range $i, $perm := $ep.RBAC.OwnPermissions }}{{ if $i }} || {{ end }}rbacpkg.HasPerm(role, userID, ctx, h.RBACService, "{{ $perm }}"){{ end }}:
+{{- if $ep.Ownership.RBACDynamic }}
+                ownerIDPtr = &userID
+{{- else }}
+                // own-only access: scoped by the OwnerID option below
+{{- end }}
+{{- end }}
+        default:
+                c.String(http.StatusForbidden, "Access denied"); return
+        }
+{{- if $ep.RBAC.BypassRole }}
+        }
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- /* ──────────────────────────────────────────────────────────────
+        parse_path_params — :id / :slug with zero/empty + enum checks.
+          ────────────────────────────────────────────────────────────── */ -}}
+{{- define "gin_parse_path_params" -}}
+{{- range $p := .ep.PathParams }}
+{{- if $p.IsNumeric }}
+        {{ $p.VarName }} := utilspkg.Param[{{ $p.Type }}](c, "{{ $p.Name }}")
+        if {{ $p.VarName }} <= 0 {
+                c.String(http.StatusBadRequest, "Invalid {{ $p.Name }}"); return
+        }
+{{- else if eq $p.Type "bool" }}
+        {{ $p.VarName }}Str := utilspkg.Param[string](c, "{{ $p.Name }}")
+        if {{ $p.VarName }}Str != "true" && {{ $p.VarName }}Str != "false" {
+                c.String(http.StatusBadRequest, "Invalid {{ $p.Name }}"); return
+        }
+        {{ $p.VarName }} := {{ $p.VarName }}Str == "true"
+{{- else }}
+        {{ $p.VarName }} := utilspkg.Param[string](c, "{{ $p.Name }}")
+        if {{ $p.VarName }} == "" {
+                c.String(http.StatusBadRequest, "Invalid {{ $p.Name }}"); return
+        }
+{{- end }}
+{{- if $p.EnumName }}
+        if !typespkg.{{ $p.EnumName }}({{ $p.VarName }}).IsValid() {
+                c.String(http.StatusBadRequest, "Invalid {{ $p.Name }}"); return
+        }
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- /* ──────────────────────────────────────────────────────────────
+        fetch_record — the record for edit/show. Ownership is applied
+        through OwnerID in the sqlc params (-> 404 for others) or, with
+        verify: field, by an explicit compare (-> 403).
+          ────────────────────────────────────────────────────────────── */ -}}
+{{- define "gin_fetch_record" -}}
+{{- $ep := .ep }}{{ $uid := .uid }}
+        {{ .var }}, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.SQLCParams }}{
+                ID: id,
+{{- if $ep.Ownership.Enabled }}
+{{- if $ep.Ownership.RBACDynamic }}
+                OwnerID: ownerIDPtr,
+{{- else }}
+                OwnerID: &userID,
+{{- end }}
+{{- end }}
+        })
+        if err != nil {
+                if errors.Is(err, sql.ErrNoRows) {
+                        c.String(http.StatusNotFound, "Not found"); return
+                }
+                utilspkg.WebError(c, http.StatusInternalServerError, "fetch_failed"); return
+        }
+{{- if and $ep.Ownership.Enabled (eq $ep.Ownership.Verify "field") }}
+{{- if $ep.Ownership.RBACDynamic }}
+        if ownerIDPtr != nil && {{ .var }}.{{ $ep.Ownership.GoField }} != userID {
+{{- else }}
+        if {{ .var }}.{{ $ep.Ownership.GoField }} != userID {
+{{- end }}
+                c.String(http.StatusForbidden, "Access denied"); return
+        }
+{{- end }}
+{{- end -}}
+
+{{- /* ──────────────────────────────────────────────────────────────
+        fetch_user_context — loginUser via the user model's base
+        Get<User> query (SelectFields collapsed into the sqlc row).
+          ────────────────────────────────────────────────────────────── */ -}}
+{{- define "gin_fetch_user_context" -}}
+{{- $ep := .ep }}{{ $h := .h }}
+{{- if and $ep.NeedsClaim $ep.Context.NeedsUser }}
+        loginUser, err := h.Store.Get{{ $h.UserModelName }}(ctx, db.Get{{ $h.UserModelName }}Params{ID: userID})
+        if err != nil {
+                utilspkg.WebError(c, http.StatusInternalServerError, "internal_server_error"); return
+        }
+        renderContext["loginUser"] = loginUser
+{{- end }}
+{{- end -}}
+
+{{- /* ──────────────────────────────────────────────────────────────
+        page_preamble — csrfToken, perms, apiBase, basePath.
+          ────────────────────────────────────────────────────────────── */ -}}
+{{- define "gin_page_preamble" -}}
+{{- $ep := .ep }}{{ $h := .h }}
+{{- if $ep.Context.NeedsCSRF }}
+        if token, ok := utilspkg.LocalsAny(c, "{{ $h.CSRFKey }}").(string); ok {
+                renderContext["csrfToken"] = token
+        }
+{{- end }}
+{{- if $ep.Context.NeedsPerms }}
+        perms := rbacpkg.GetUserPermsForTemplate(role, userID, ctx, h.RBACService)
+        permsJSON, _ := sonic.Marshal(perms)
+        renderContext["perms"] = string(permsJSON)
+{{- end }}
+        renderContext["apiBase"] = "{{ $h.APIBase }}"
+        renderContext["basePath"] = "{{ $h.BasePath }}"
+{{- end -}}
+
+{{- /* ──────────────────────────────────────────────────────────────
+        dash_fetch_custom_data — reuse the page's own variable when it
+        is the same thing (d.ReuseVar, the namespace() port); otherwise
+        one extra Store call. Failures are logged, not fatal — the page
+        still renders.
+          ────────────────────────────────────────────────────────────── */ -}}
+{{- define "gin_dash_fetch_custom_data" -}}
+{{- $d := .d }}
+{{- if $d.ReuseVar }}
+        // {{ $d.Name }} (already fetched as {{ $d.ReuseVar }}, reusing)
+{{- if $d.Marshal }}
+        {{ $d.Var }}Data, _ := sonic.Marshal({{ $d.ReuseVar }})
+        renderContext["{{ $d.Var }}"] = string({{ $d.Var }}Data)
+{{- else }}
+        renderContext["{{ $d.Var }}"] = {{ $d.ReuseVar }}
+{{- end }}
+{{- else }}
+        // {{ $d.Name }}
+{{- if $d.Resolved.PreLines }}
+        {{ $d.Resolved.PreLines }}
+{{- end }}
+        {{ $d.Var }}, cdErr := h.Store.{{ $d.Resolved.GoMethod }}(ctx, {{ $d.Resolved.ArgsStr }})
+        if cdErr != nil {
+                log.Printf("Error fetching {{ $d.Var }}: %v", cdErr)
+        } else {
+{{- if $d.Marshal }}
+                {{ $d.Var }}Data, _ := sonic.Marshal({{ $d.Var }})
+                renderContext["{{ $d.Var }}"] = string({{ $d.Var }}Data)
+{{- else }}
+                renderContext["{{ $d.Var }}"] = {{ $d.Var }}
+{{- end }}
+        }
+{{- end }}
+{{- end -}}
+
+{{- define "gin_render_custom_data_web" -}}
+{{- range .ep.Context.CustomData }}
+{{- template "gin_dash_fetch_custom_data" (dict "d" .) }}
+{{- end }}
+{{- end }}
+
+
+{{- /* ──────────────────────────────────────────────────────────────
+        parse_query_params — date / int / bool / string(+enum) filters
+        for getter pages. sort_by / sort_order are consumed by
+        build_dash_list_params directly.
+          ────────────────────────────────────────────────────────────── */ -}}
+{{- define "gin_parse_query_params" -}}
+{{- range $i, $p := .ep.QueryParams }}
+{{- if and (ne $p.Name "sort_by") (ne $p.Name "sort_order") }}
+{{- if eq $p.GoParse "date" }}
+        var {{ $p.Name }}Val *time.Time
+        if s := utilspkg.Query[string](c, "{{ $p.Name }}"); s != "" {
+                if t, terr := time.Parse("{{ default $p.Format "2006-01-02" }}", s); terr == nil {
+                        {{ $p.Name }}Val = &t
+                }
+        }
+{{- else if eq $p.GoParse "int" }}
+        var {{ $p.Name }}Val *{{ $p.Type }}
+        if s := utilspkg.Query[string](c, "{{ $p.Name }}"); s != "" {
+                iv{{ $i }} := utilspkg.Query[{{ $p.Type }}](c, "{{ $p.Name }}", {{ default $p.Default "0" }})
+                {{ $p.Name }}Val = &iv{{ $i }}
+        }
+{{- else if eq $p.GoParse "bool" }}
+        var {{ $p.Name }}Val *bool
+        if s := utilspkg.Query[string](c, "{{ $p.Name }}", ""); s != "" {
+                b := s == "true"
+                {{ $p.Name }}Val = &b
+        }
+{{- else }}
+        {{ $p.Name }}Val := utilspkg.Query[string](c, "{{ $p.Name }}", "{{ default $p.Default "" }}")
+{{- if $p.EnumName }}
+        if {{ $p.Name }}Val != "" && !typespkg.{{ $p.EnumName }}({{ $p.Name }}Val).IsValid() {
+                c.String(http.StatusBadRequest, "invalid_{{ $p.Name }}"); return
+        }
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- /* ──────────────────────────────────────────────────────────────
+        build_dash_list_params — db.<Query>Params{...} literal for the
+        getter page's list fetch: soft delete, ownership, paging,
+        dynamic sort, one field per parsed filter, path params.
+          ────────────────────────────────────────────────────────────── */ -}}
+{{- define "gin_build_dash_list_params" -}}
+{{- $ep := .ep }}{{ $sctx := .sctx }}
+{{- if $ep.Pagination }}
+        pageSize32 := int32(pageSize)
+{{- end }}
+        params := {{ $ep.SQLCParams }}{
+{{- if $sctx.SoftDeleteEnabled }}
+                IncludeDeleted: false,
+{{- end }}
+{{- if $ep.Ownership.Enabled }}
+{{- if $ep.Ownership.RBACDynamic }}
+                OwnerID: ownerIDPtr,
+{{- else }}
+                OwnerID: &userID,
+{{- end }}
+{{- end }}
+{{- if $ep.Pagination }}
+                Lim:  &pageSize32,
+                Off:  int32((page - 1) * pageSize),
+{{- else }}
+                Lim:  nil,
+                Off:  0,
+{{- end }}
+{{- range $p := $ep.QueryParams }}
+{{- if eq $p.Name "sort_by" }}
+                SortBy: utilspkg.Query[string](c, "sort_by", "{{ default $p.Default "created_at" }}"),
+{{- else if eq $p.Name "sort_order" }}
+                SortDir: utilspkg.Query[string](c, "sort_order", "{{ default $p.Default "desc" }}"),
+{{- else }}
+                {{ $p.ParamsField }}: {{ $p.Name }}Val,
+{{- end }}
+{{- end }}
+{{- range $pp := $ep.PathParams }}
+{{- if $pp.ParamsField }}
+                {{ $pp.ParamsField }}: {{ $pp.VarName }},
+{{- end }}
+{{- end }}
+        }
+{{- end }}
+
+{{/* ══════════════════════ HANDLER ══════════════════════ */}}
+
+// {{ $dash.Model }}Handler renders the dashboard pages for {{ $dash.Model }}.
+// Writes (create / update / delete) are done by the page's JS against {{ $dash.APIBase }}.
+type {{ $dash.Model }}Handler struct {
+        Store *repopkg.Store
+{{- if $dash.RBACEnabled }}
+        RBACService *rbacpkg.RBACService
+{{- end }}
+}
+
+// New{{ $dash.Model }}Handler creates a new {{ $dash.Model }}Handler.
+// Pass the *repository.Store (sqlc wrapper) and, when RBAC is on, the
+// shared *rbacpkg.RBACService.
+func New{{ $dash.Model }}Handler(
+        store *repopkg.Store,
+{{- if $dash.RBACEnabled }}
+        rbacService *rbacpkg.RBACService,
+{{- end }}
+) *{{ $dash.Model }}Handler {
+        return &{{ $dash.Model }}Handler{
+                Store: store,
+{{- if $dash.RBACEnabled }}
+                RBACService: rbacService,
+{{- end }}
+        }
+}
+
+// ============================================================================
+// Pages
+// ============================================================================
+
+{{- range $ep := $dash.Endpoints }}
+{{- if eq $ep.Type "create_page" }}
+
+// {{ $ep.FuncName }} renders the create {{ lower $dash.Model }} page.
+func (h *{{ $dash.Model }}Handler) {{ $ep.FuncName }}(c *gin.Context) {
+{{ template "gin_require_auth" (dict "ep" $ep "uid" $uid "h" $dash) }}
+        ctx := c.Request.Context()
+        _ = ctx
+{{ template "gin_rbac_check_web" (dict "ep" $ep "uid" $uid) }}
+{{ template "gin_require_db" }}
+
+        renderContext := gin.H{}
+
+{{ template "gin_fetch_user_context" (dict "ep" $ep "h" $dash) }}
+{{ template "gin_page_preamble" (dict "ep" $ep "h" $dash) }}
+{{ template "gin_render_custom_data_web" (dict "ep" $ep) }}
+
+        utilspkg.Render(c, "{{ $ep.Template }}", renderContext); return
+}
+{{- else if eq $ep.Type "edit_page" }}
+
+// {{ $ep.FuncName }} renders the edit {{ lower $dash.Model }} page.
+func (h *{{ $dash.Model }}Handler) {{ $ep.FuncName }}(c *gin.Context) {
+{{ template "gin_require_auth" (dict "ep" $ep "uid" $uid "h" $dash) }}
+{{ template "gin_parse_path_params" (dict "ep" $ep) }}
+        ctx := c.Request.Context()
+        _ = ctx
+{{ template "gin_rbac_check_web" (dict "ep" $ep "uid" $uid) }}
+{{ template "gin_require_db" }}
+
+        renderContext := gin.H{}
+
+{{ template "gin_fetch_record" (dict "ep" $ep "uid" $uid "var" (lower $dash.Model)) }}
+{{ template "gin_fetch_user_context" (dict "ep" $ep "h" $dash) }}
+        renderContext["{{ lower $dash.Model }}"] = {{ lower $dash.Model }}
+
+{{ template "gin_page_preamble" (dict "ep" $ep "h" $dash) }}
+{{ template "gin_render_custom_data_web" (dict "ep" $ep) }}
+
+        utilspkg.Render(c, "{{ $ep.Template }}", renderContext); return
+}
+{{- else if eq $ep.Type "get" }}
+
+// {{ $ep.FuncName }} renders the {{ lower $dash.Model }} detail page.
+func (h *{{ $dash.Model }}Handler) {{ $ep.FuncName }}(c *gin.Context) {
+{{ template "gin_require_auth" (dict "ep" $ep "uid" $uid "h" $dash) }}
+{{ template "gin_parse_path_params" (dict "ep" $ep) }}
+        ctx := c.Request.Context()
+        _ = ctx
+{{ template "gin_rbac_check_web" (dict "ep" $ep "uid" $uid) }}
+{{ template "gin_require_db" }}
+
+        renderContext := gin.H{}
+
+{{ template "gin_fetch_record" (dict "ep" $ep "uid" $uid "var" (lower $dash.Model)) }}
+{{ template "gin_fetch_user_context" (dict "ep" $ep "h" $dash) }}
+        renderContext["{{ lower $dash.Model }}"] = {{ lower $dash.Model }}
+
+{{ template "gin_page_preamble" (dict "ep" $ep "h" $dash) }}
+{{ template "gin_render_custom_data_web" (dict "ep" $ep) }}
+
+        utilspkg.Render(c, "{{ $ep.Template }}", renderContext); return
+}
+{{- else if eq $ep.Type "list_page" }}
+
+// {{ $ep.FuncName }} renders the {{ lower $dash.Model }} list page (rows are loaded from the API).
+func (h *{{ $dash.Model }}Handler) {{ $ep.FuncName }}(c *gin.Context) {
+{{ template "gin_require_auth" (dict "ep" $ep "uid" $uid "h" $dash) }}
+        ctx := c.Request.Context()
+        _ = ctx
+{{ template "gin_rbac_check_web" (dict "ep" $ep "uid" $uid) }}
+{{ template "gin_require_db" }}
+
+        renderContext := gin.H{}
+
+{{ template "gin_fetch_user_context" (dict "ep" $ep "h" $dash) }}
+{{ template "gin_page_preamble" (dict "ep" $ep "h" $dash) }}
+{{ template "gin_render_custom_data_web" (dict "ep" $ep) }}
+
+        utilspkg.Render(c, "{{ $ep.Template }}", renderContext); return
+}
+{{- end }}
+{{- end }}
+
+// ============================================================================
+// Custom Getter Pages
+// ============================================================================
+
+{{- range $ep := $dash.GetterEndpoints }}
+
+// {{ $ep.FuncName }} renders a page backed by the {{ $ep.GetterName }} getter.
+func (h *{{ $dash.Model }}Handler) {{ $ep.FuncName }}(c *gin.Context) {
+{{ template "gin_require_auth" (dict "ep" $ep "uid" $uid "h" $dash) }}
+        ctx := c.Request.Context()
+        _ = ctx
+{{ template "gin_rbac_check_web" (dict "ep" $ep "uid" $uid) }}
+{{ template "gin_parse_path_params" (dict "ep" $ep) }}
+{{- if and $ep.Pagination (not $ep.Unique) }}
+        page := utilspkg.Query[int](c, "page", 1)
+        pageSize := utilspkg.Query[int](c, "page_size", 10)
+        if page < 1 { page = 1 }
+        if pageSize < 1 || pageSize > 100 { pageSize = 10 }
+{{- end }}
+{{- if not $ep.Unique }}
+{{ template "gin_parse_query_params" (dict "ep" $ep) }}
+{{ template "gin_build_dash_list_params" (dict "ep" $ep "sctx" $) }}
+{{- end }}
+{{ template "gin_require_db" }}
+
+        renderContext := gin.H{}
+
+{{- if $ep.Unique }}
+{{- if and (not $ep.PathParams) (not $ep.Ownership.Enabled) }}
+        result, err := h.Store.{{ $ep.SQLCMethod }}(ctx)
+{{- else }}
+        result, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.SQLCParams }}{
+{{- range $pp := $ep.PathParams }}
+                {{ $pp.ParamsField }}: {{ $pp.VarName }},
+{{- end }}
+{{- if $ep.Ownership.Enabled }}
+{{- if $ep.Ownership.RBACDynamic }}
+                OwnerID: ownerIDPtr,
+{{- else }}
+                OwnerID: &userID,
+{{- end }}
+{{- end }}
+        })
+{{- end }}
+        if err != nil {
+                c.String(http.StatusNotFound, "Not found"); return
+        }
+        renderContext["result"] = result
+{{- else }}
+        results, err := h.Store.{{ $ep.SQLCMethod }}(ctx, params)
+        if err != nil {
+                utilspkg.WebError(c, http.StatusInternalServerError, "fetch_failed"); return
+        }
+        renderContext["results"] = results
+        // has_more heuristic: a full page MIGHT mean more rows follow.
+        hasMore := {{ if $ep.Pagination }}len(results) == pageSize{{ else }}false{{ end }}
+        renderContext["hasMore"] = hasMore
+{{- if $ep.Pagination }}
+        renderContext["page"] = page
+        renderContext["pageSize"] = pageSize
+{{- end }}
+{{- end }}
+
+{{ template "gin_fetch_user_context" (dict "ep" $ep "h" $dash) }}
+{{ template "gin_page_preamble" (dict "ep" $ep "h" $dash) }}
+{{ template "gin_render_custom_data_web" (dict "ep" $ep) }}
+
+        utilspkg.Render(c, "{{ $ep.Template }}", renderContext); return
+}
+{{- end }}

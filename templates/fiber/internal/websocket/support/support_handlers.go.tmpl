@@ -1,0 +1,61 @@
+{{- $uid := .UserIDType -}}
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+{{- if .WebSocket.Enabled -}}
+{{- if eq .WebSocket.HandlerType "dedicated" -}}
+{{- $defaultRole := .DefaultRole -}}
+
+package support
+
+import (
+	"log"
+  "github.com/gofiber/fiber/v3"
+    "github.com/gofiber/contrib/v3/websocket"
+
+	"{{ $paths.DB }}"
+	repopkg "{{ $paths.Repository }}"
+	ws "{{ $cfg.Project.Module }}/internal/websocket"
+)
+
+type SupportHandlers struct {
+	Store *repopkg.Store
+}
+
+func NewSupportHandlers(store *repopkg.Store) *SupportHandlers {
+	return &SupportHandlers{Store: store}
+}
+
+func (h *SupportHandlers) SupportWebSocketHandler(c *websocket.Conn) {
+	if _, err := ws.AuthenticateDedicatedWS(c); err != nil {
+		_ = c.WriteJSON(fiber.Map{"error": err.Error()})
+		c.Close()
+		return
+	}
+	role := ws.GetUserRole(c)
+	if role == "{{ $defaultRole }}" {
+		_ = c.WriteJSON(fiber.Map{"error": "support staff only"})
+		c.Close()
+		return
+	}
+
+{{- range .Pools }}
+{{- if and (ne .Role $defaultRole) (eq .KeyBy "connection") }}
+	if role == "{{ .Role }}" {
+		Default.register{{ .Name | title }} <- c
+		defer func() { Default.unregister{{ .Name | title }} <- c }()
+	}
+{{- end }}
+{{- end }}
+
+	for {
+		var msg map[string]interface{}
+		if err := c.ReadJSON(&msg); err != nil {
+			break
+		}
+		// TODO: implement support chat message handling via h.Store (sqlc)
+		_ = msg
+	}
+	_ = log.Printf
+}
+{{- end }}
+{{- end }}

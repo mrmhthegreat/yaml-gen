@@ -1,0 +1,63 @@
+{{- $app := . -}}
+upstream app {
+    server app:{{ .Port }};
+}
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+{{- if .RLRaw }}
+
+# rate_limit: {{ .RLRaw }}
+limit_req_zone $binary_remote_addr zone=api:10m rate={{ .RLRaw }};
+limit_req_status 429;
+{{- end }}
+
+server {
+    listen 80;
+    server_name {{ .Host }};
+{{- if .SSL }}
+
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name {{ .Host }};
+
+    ssl_certificate /etc/nginx/ssl/cert.pem;
+    ssl_certificate_key /etc/nginx/ssl/key.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+{{- end }}
+
+    location / {
+{{- if .RLRaw }}
+        limit_req zone=api burst={{ .RLBurst }} nodelay;
+{{- end }}
+        proxy_pass http://app;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+    }
+{{- if .MetricsEnabled }}
+
+    location /metrics {
+        allow 127.0.0.1;
+        allow 10.0.0.0/8;
+        allow 172.16.0.0/12;
+        allow 192.168.0.0/16;
+        deny all;
+        proxy_pass http://app:{{ .MetricsPort }};
+    }
+{{- end }}
+}

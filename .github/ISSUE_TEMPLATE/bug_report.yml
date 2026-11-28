@@ -1,0 +1,24 @@
+name: Bug report
+description: Something is broken or generates code that does not compile
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes: {label: "yaml-gen version or commit", placeholder: "v0.1.0"}
+    validations: {required: true}
+  - type: dropdown
+    id: framework
+    attributes:
+      label: Framework
+      options: [fiber, gin, chi, not framework related]
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes: {label: "What happened?", description: "Include the exact error output."}
+    validations: {required: true}
+  - type: textarea
+    id: config
+    attributes: {label: "Minimal m.yaml that reproduces it", render: yaml}
+  - type: input
+    id: env
+    attributes: {label: "Go version and OS", placeholder: "go1.26 / linux"}

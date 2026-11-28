@@ -1,0 +1,3040 @@
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+#   MASTER CONFIG GUIDE  —  config.yaml
+#   ONE FILE · ALL MODULES · FULL DOCUMENTATION
+#
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+#  This file combines the 9 separate reference files into ONE working template:
+#     authentication · middleware · rbac · models (+enums/structs/DTOs/getters)
+#     email · imap · storage · chat · fcm · notifications · websocket
+#
+#  It is BOTH a valid config AND the full documentation. Every option is
+#  explained inline. Anyone you share it with can:
+#     1. Copy it to config.yaml
+#     2. Delete (or set  enabled: false  on) every module they do NOT need
+#     3. Keep only what they want, following the PREREQUISITES in each section
+#
+# ───────────────────────────────────────────────────────────────────────────────
+#  LEGEND  (used on almost every line)
+# ───────────────────────────────────────────────────────────────────────────────
+#   [C]  Compulsory   — generator fails / produces broken code if missing
+#   [O]  Optional     — has a sensible default; safe to omit
+#   [D]  Default      — the value used when you omit the key
+#   [!]  Warning      — a wrong value causes a compile-time or runtime error
+#   [?]  Conditional  — only relevant when its parent feature is enabled
+#   [X]  Example      — a sample block showing a feature. COPY IT or DELETE IT;
+#                       nobody needs every example. Commented-out [X] blocks
+#                       are "available options you can switch on".
+#
+#  Lines starting with  "# key: value"  are DISABLED OPTIONS — remove the "# "
+#  to turn them on.
+#
+# ───────────────────────────────────────────────────────────────────────────────
+#  TABLE OF CONTENTS  (search for the SECTION number)
+# ───────────────────────────────────────────────────────────────────────────────
+#   SECTION 1   project / helpers / session / email / redis / share   (globals)
+#   SECTION 2   authentication     (login, register, OTP, social, web auth)
+#   SECTION 3   middleware         (cors, csrf, jwt, api keys, combined, ...)
+#   SECTION 4   rbac               (roles, permissions, cache, dashboards)
+#   SECTION 5   enums + structs    (shared types)
+#   SECTION 6   models             (fields, relations, DTOs, getters, CRUD)
+#   SECTION 7   imap               (incoming mail fetcher + REST + dashboard)
+#   SECTION 8   storage            (supabase / s3 / local uploads)
+#   SECTION 9   chat               (support + user-to-user messaging)
+#   SECTION 10  fcm                (Firebase push)
+#   SECTION 11  notifications      (in-app notifications)
+#   SECTION 12  websocket          (real-time hub, presence, rooms, events)
+#   SECTION 13  QUICK REFERENCE    (errors vs warnings, known pitfalls)
+#
+# ───────────────────────────────────────────────────────────────────────────────
+#  MASTER DEPENDENCY MATRIX  —  "If I turn this ON, what must also be ON?"
+# ───────────────────────────────────────────────────────────────────────────────
+#  TURN ON                              │ YOU ALSO NEED                      │ IF MISSING
+#  ─────────────────────────────────────┼────────────────────────────────────┼──────────
+#  anything below                       │ project.module + user_model_name   │ ERROR
+#  user_model_name                      │ a model with that exact name       │ ERROR
+#  rbac                                 │ authentication.enabled: true       │ ERROR
+#  imap / chat / websocket              │ authentication.enabled: true       │ ERROR
+#  imap.controller / imap.web_dashboard │ rbac.enabled: true                 │ warning
+#  authentication.web_auth              │ session.enabled: true              │ ERROR (abort)
+#  social_auth.*.endpoints.web          │ session.enabled: true              │ ERROR (abort)
+#  email_verification                   │ email.enabled: true                │ ERROR (abort)
+#  email_password.forgot_password       │ email.enabled: true                │ ERROR (abort)
+#  register_fields[].file_upload        │ storage.enabled: true              │ runtime panic
+#  redis (optional)                     │ nothing — falls back to memory     │ OTP lost on restart
+#  rbac.cache: redis                    │ redis.enabled: true                │ falls back to local
+#  auto_generate_routes / _all: true    │ non-empty controller.middleware    │ controller disabled
+#  any middleware name you reference    │ declared in middleware.definitions │ ignored (no auth ctx)
+#     (only web_auth & api_auth are built in)
+#  ownership / ".own" permissions       │ middleware that gives user_id+role │ ownership disabled
+#  middleware.dashboard                 │ rbac.enabled + roles[].dashboard_path │ broken redirects
+#  fcm admin endpoints                  │ rbac.enabled: true                 │ ERROR
+#  notifications.websocket.enabled      │ websocket.enabled: true            │ ERROR (fatal)
+#  notifications.push.enabled           │ fcm.enabled: true                  │ ERROR (fatal)
+#  chat realtime (websocket chat)       │ chat.realtime_enabled + websocket  │ REST only
+#  chat.modes.support                   │ rbac.enabled + chat.realtime_enabled │ warning, skipped
+#  websocket role pools / support       │ rbac.enabled + roles defined       │ ERROR / skipped
+#  websocket rooms                      │ a pool with key_by: room_id        │ no rooms
+#  presence (status channel)            │ websocket.presence.enabled: true   │ channel dropped
+#  notify channel                       │ notifications.websocket.enabled    │ channel dropped
+#
+#  GOLDEN RULE FOR MIDDLEWARE: whatever middleware protects a route MUST put
+#  `user_id` (always) and `role` (when rbac is on) into c.Locals(). Otherwise
+#  the generator prints a warning and disables ownership checks.
+#
+# ───────────────────────────────────────────────────────────────────────────────
+#  QUICK-START RECIPES  —  "I only want X, what do I keep?"
+# ───────────────────────────────────────────────────────────────────────────────
+#  RECIPE A — Simple JSON API with JWT login (smallest useful setup)
+#     KEEP:    SECTION 1 (project, session optional)  ·  SECTION 2 (email_password
+#              only; turn email_verification / forgot_password / web_auth /
+#              social_auth OFF)  ·  SECTION 3 (api_auth + cors + logging)  ·
+#              SECTION 6 (User + your own models)
+#     DELETE:  rbac, imap, storage, chat, fcm, notifications, websocket
+#
+#  RECIPE B — Server-rendered web app (cookies + HTML pages)
+#     KEEP:    session.enabled: true  ·  authentication.web_auth.enabled: true  ·
+#              middleware.web_auth + csrf  ·  (email.enabled if you verify email)
+#
+#  RECIPE C — Role-based admin panel
+#     KEEP:    Recipe A or B  +  SECTION 4 (rbac)  +  middleware.rbac/dashboard
+#              +  rbac_config blocks inside each model controller
+#
+#  RECIPE D — Chat + live updates
+#     KEEP:    Recipe A/B  +  SECTION 9 (chat)  +  SECTION 12 (websocket)
+#              with chat.realtime_enabled: true
+#     ADD:     SECTION 11 (notifications) with websocket.enabled: true for toasts,
+#              SECTION 10 (fcm) + notifications.push for offline push
+#
+#  RECIPE E — Inbox / mailer
+#     KEEP:    email.enabled + SECTION 7 (imap) + rbac + api_auth
+#
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SECTION 1 — GLOBALS
+# ═══════════════════════════════════════════════════════════════════════════════
+
+project:
+  # [C] Go module path. Used in every generated import.
+  #     Examples: github.com/yourname/yourproject · example.com/myapp · vifber_bio
+  module: sandbox/backend
+  dir: backend
+
+  # [O] HTTP framework the generated service uses.
+  #     Valid: fiber, gin, net/http, chi.
+  #     The generator ONLY ships Fiber v3 templates today. Setting "gin" /
+  #     "net/http" / "chi" is accepted (validated) but the user must port
+  #     the templates themselves.
+  #     Default: fiber
+  framework: fiber
+
+  # [C] Exact name of the user model under `models:` (SECTION 6).
+  #     This is NOT just a label — it controls ownership project-wide:
+  #     whichever model is named here "owns its own record" (ownership field =
+  #     its own primary key) and is the default passed to every ownership / rbac
+  #     helper. If your model is called "Account", set it to "Account".
+  #     [!] If it does not match a model name → generator exits with a fatal error
+  #         and self-ownership will not trigger.
+  user_model_name: User
+
+  # [O] Name of the generated user repository (used by the storage generator).
+  #     [D: <UserModel>Repository]
+  repository_name: UserRepository
+
+helpers:
+  # [O] Utility helper packages. They do NOT affect auth / rbac generation.
+  #     Set each to false to skip generating that helper file.
+  math_helpers: true
+  string_helpers: true
+  random_helpers: true
+  time_helpers: true
+  validation_helpers: true
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  SESSION  (cookie-based sessions for server-rendered pages)
+# ─────────────────────────────────────────────────────────────────────────────
+#  [?] REQUIRED = true when:
+#        • authentication.web_auth.enabled: true
+#        • any social_auth.<provider>.endpoints.web.enabled: true
+#      If session is false in those cases the generator ABORTS with an error.
+#  Not needed for a pure JWT API.
+session:
+  enabled: true                       # [C if web_auth/social web] master switch
+  # Env-var NAMES (not the secrets). Put the real values in your .env file.
+  secret_key_env: SESSION_SECRET      # [C] env var holding the session secret
+  cookies_secret_env: COOKIES_SECRET  # [C] env var holding the cookie-encryption secret
+  cookies_secret_key_env: SESSION_SECRET
+  cookie_http_only: true              # [O] [D: true]  JS cannot read the cookie
+  cookie_secure: false                # [O] [!] set TRUE in production (HTTPS only)
+  expiration: "24 * time.Hour"        # [O] Go expression, written as a string
+  store_context_key: "session"        # [O] c.Locals key for the session store
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  EMAIL  (SMTP — outgoing mail sender)
+# ─────────────────────────────────────────────────────────────────────────────
+#  [?] REQUIRED = true when:
+#        • authentication.email_verification.enabled: true
+#        • authentication.email_password.forgot_password.enabled: true
+#        • imap.enabled: true (to send mail from the REST API)
+#  Generates: pkg/email/sendMail.go
+#  Provides:  SendVerificationCode(), SendEmail(), SendRawEmail()
+email:
+  enabled: true                       # [C] master switch
+  # provider: smtp                    # [O] Reserved for future providers (only "smtp" supported)
+  # Env-var NAMES that viper reads at runtime (set real values in .env):
+  smtp_host_env: "SMTP_HOST"                  # e.g. smtp.gmail.com
+  smtp_port_env: "SMTP_PORT"                  # e.g. 587 (STARTTLS) or 465 (SSL)
+  smtp_user_env: "SMTP_EMAIL"                 # sender address
+  smtp_password_env: "SMTP_EMAIL_PASSWORD"    # app-specific password (NOT your login password)
+
+# ─────────────────────────────────────────────────────────────────────────────
+
+i18n:
+  # [OPTIONAL] Feature toggle.
+  # Choices: true, false
+  # Codebase Default: False
+  enabled: true
+  # [OPTIONAL] List of activated language codes.
+  # Choices: en, ar, fr, ...
+
+  languages:
+    - name: English
+      code: en
+    - name: Arabic
+      code: ar
+template_engine:
+  # [OPTIONAL] Feature toggle.
+  # Choices: true, false
+  # Codebase Default: False
+  enabled: true
+  # [OPTIONAL] Configuration setting.
+  extension: .html
+  # [OPTIONAL] Configuration setting.
+  reload: true
+  # [OPTIONAL] Configuration setting.
+  time_format: 02 Jan 15:04
+static_files:
+  # [OPTIONAL] Feature toggle.
+  # Choices: true, false
+  # Codebase Default: False
+  enabled: true
+  # [OPTIONAL] Configuration setting.
+  route: /static
+# [REQUIRED] HTTP Server constraints.
+# Codebase Default: {}
+server:
+  # [OPTIONAL] Configuration setting.
+  # Codebase Default: "3000"
+  port: '3000'
+  # [OPTIONAL] Configuration setting.
+  default_port: '3000'
+  json_encoder: sonic
+  logger_type: zap
+  # [OPTIONAL] Max upload chunk size limit in bytes.
+  body_limit: 50 * 1024 * 1024
+  # [OPTIONAL] Configuration setting.
+  body_limit_description: 50MB
+  # [OPTIONAL] Pass context state to templates automatically.
+  # Choices: true, false
+  pass_locals_to_views: false
+  # [OPTIONAL] Configuration setting.
+  read_timeout: 10 * time.Second
+  # [OPTIONAL] Configuration setting.
+  write_timeout: 10 * time.Second
+  graceful_shutdown: 30s    # max time to finish requests before SIGKILL
+  idle_timeout: 120s
+features:
+  # [OPTIONAL] Configuration setting.
+  cron_jobs: true
+# Codebase Default: {}
+database:
+  # [REQUIRED] Database driver engine.
+  # Choices: postgres, mysql, sqlite
+  # Codebase Default: ""
+  driver: postgres
+  # [OPTIONAL] Environment variable lookup key.
+  url_env: DATABASE_URL
+  # [OPTIONAL] Environment variable lookup key.
+  host_env: DATABASE_HOST
+  # [OPTIONAL] Environment variable lookup key.
+  port_env: DATABASE_PORT
+  # [OPTIONAL] Environment variable lookup key.
+  name_env: DATABASE_NAME
+  # [OPTIONAL] Environment variable lookup key.
+  user_env: DATABASE_USER
+  # [OPTIONAL] Environment variable lookup key.
+  password_env: DATABASE_PASSWORD
+  # [OPTIONAL] Environment variable lookup key.
+  ssl_mode_env: DATABASE_SSL_MODE
+  # [OPTIONAL] Configuration setting.
+  max_open_conns: 25
+  # [OPTIONAL] Configuration setting.
+  max_idle_conns: 5
+  # [OPTIONAL] Configuration setting.
+  conn_max_lifetime: 5 * time.Minute
+  # [OPTIONAL] Automatically sync GORM schema on boot.
+  # Choices: true, false
+  auto_migrate: true
+  # [OPTIONAL] Configuration setting.
+  run_migrations: true
+#  REDIS  (optional)
+# ─────────────────────────────────────────────────────────────────────────────
+#  NOTE: your reference files only mention the `enabled` flag for redis, so only
+#  that flag is documented here. Connection settings are not covered by them.
+#    • redis.enabled: true   → OTPs stored in Redis with automatic expiry;
+#                              rbac.cache: redis becomes available.
+#    • redis.enabled: false  → OTPs fall back to an in-memory map (LOST ON
+#                              RESTART); rbac.cache: redis falls back to local
+#                              with a warning.
+redis:
+  # [OPTIONAL] Feature toggle.
+  # Choices: true, false
+  # Codebase Default: False
+  enabled: true
+  # [REQUIRED if redis enabled] Redis Server address env var.
+  host_env: REDIS_ADDR
+  # [OPTIONAL] Configuration setting.
+  password_env: REDIS_PASSWORD
+  # [OPTIONAL] Configuration setting.
+  db_env: REDIS_DB
+  # [OPTIONAL] Configuration setting.
+  min_idle_conns: 5
+  # [OPTIONAL] Configuration setting.
+  max_retries: 3
+  # [OPTIONAL] Configuration setting.
+  retry_delay: 2 * time.Second
+  # [OPTIONAL] Connection pooling constraint.
+  pool_size: 20
+  # [OPTIONAL] Configuration setting.
+  session_addr_env: REDIS_ADDR
+# Codebase Default: {}
+swagger:
+  # [OPTIONAL] Feature toggle.
+  # Choices: true, false
+  # Codebase Default: False
+  enabled: true
+  # [OPTIONAL] Configuration setting.
+  title: My API
+  # [OPTIONAL] Configuration setting.
+  # Codebase Default: "No description provided"
+  description: Professional Go Fiber API
+  # [OPTIONAL] Configuration setting.
+  version: 1.0.0
+  # [OPTIONAL] Configuration setting.
+  # Codebase Default: ""
+  host: localhost:3000
+  # [OPTIONAL] Configuration setting.
+  # Codebase Default: "/api/chat"
+  base_path: /api
+  schemes:
+  - http
+  - https
+  contact:
+    # [OPTIONAL] Configuration setting.
+    # Codebase Default: ""
+    name: API Support
+    # [OPTIONAL] Configuration setting.
+    # Codebase Default: {}
+    email: support@example.com
+  license:
+    # [OPTIONAL] Configuration setting.
+    # Codebase Default: ""
+    name: MIT
+    # [OPTIONAL] Configuration setting.
+    url: https://opensource.org/licenses/MIT
+# Codebase Default: {}
+# ─────────────────────────────────────────────────────────────────────────────
+#  SHARE LAYER  (optional)
+
+# ----------------------------------------------------------------------------
+# SHARE (optional, off by default).  Everything stays inside the service unless enabled.
+#   enabled  true -> generate the listed layers into <output>/<dir>/<layer>
+#   dir      [D: shared]  output sub-directory
+#   module   [O] Go module path of the shared code. Omit it and the shared packages live in the
+#            same module as the service (<project.module>/<dir>/<layer>). Set it and the shared
+#            code becomes its OWN module (a go.mod is created once, never overwritten) that other
+#            services can require.
+#   layers   [D: all four] any of: domain, repository, dto, response
+#            (with a separate `module`, `domain` must be shared whenever another layer is,
+#            because they import it and cannot reach a service's internal/ package)
+#   handlers (api + web) are never shared: they are service-specific.
+# ----------------------------------------------------------------------------
+share:
+  enabled: true
+  dir: shared
+  module: sandbox/shared      # omit for "same module, shared/ sub-directory"
+  layers: [domain, repository, db, dto, email, storage, response, rbac, jwt, fcm, notification, types,payment]   # config is service-specific — never shared
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SECTION 2 — AUTHENTICATION
+# ═══════════════════════════════════════════════════════════════════════════════
+#  PREREQUISITES (read first or generation will fail)
+#   1. USER MODEL      a model named project.user_model_name must exist (SECTION 6).
+#   2. PROJECT         project.module must be a valid Go module path.
+#   3. SESSION         web_auth or social web endpoints  → session.enabled: true.
+#   4. EMAIL           email_verification or forgot_password → email.enabled: true
+#                      and SMTP_* env vars set in your environment.
+#   5. STORAGE         any register_field with file_upload: true → storage.enabled
+#                      SHOULD be true (otherwise it compiles but panics at runtime).
+#   6. REDIS           optional but recommended: OTPs persist with expiry.
+#   7. MIDDLEWARE      api_auth.enabled → JWT bearer endpoints
+#                      web_auth.enabled → session/cookie pages
+#                      csrf.enabled     → recommended whenever web_auth is on
+#
+#  The generator AUTO-INJECTS auth-related fields into the User model if they
+#  are missing (Email, Username, Password, Verified, AuthProvider, GoogleID …).
+#  If you define them manually in `models:`, YOUR definition wins.
+# ═══════════════════════════════════════════════════════════════════════════════
+authentication:
+  # [C] MASTER SWITCH. false = the auth generator skips every template.
+  enabled: true
+
+  # ───────────────────────────────────────────────────────────────────────────
+  #  IDENTIFIER — "Who is the user and how do they log in?"
+  # ───────────────────────────────────────────────────────────────────────────
+  identifier:
+    # ── LOGIN METHODS ────────────────────────────────────────────────────────
+    #  [C] At least ONE method must have enabled: true.
+    #  Rules:
+    #    • `field` MUST match a register_fields[].field OR be the composite
+    #      "email_or_username".
+    #    • `repository_method` MUST exist in your Auth repository.
+    #    • If you enable more than one, the generator uses the FIRST enabled
+    #      one for the standard login handler.
+    #  Per-method keys:
+    #    field              [C]  email | username | email_or_username
+    #    enabled            [C]  true = active
+    #    repository_method  [C]  repo function that looks the user up
+    #    validation         [O]  go-playground/validator tags
+    #    error_message      [O]  error key returned on bad input
+    #    json_field         [?]  REQUIRED for composite fields — the JSON body
+    #                            key the client sends (e.g. {"identifier":"x"})
+    #    rate_limit         [O]  {enabled, name} — name must exist in
+    #                            middleware.definitions (type: rate_limit)
+    #    middleware         [O]  extra middleware names for the login endpoint
+    login_methods:
+      - field: email
+        enabled: false
+        repository_method: GetUserByEmail
+        validation: required,email
+        error_message: invalid_email
+        rate_limit:
+          enabled: false
+          name: email_login_rate_limit
+        middleware: []
+
+      - field: username
+        enabled: false
+        repository_method: GetUserByUsername
+        validation: required,min=3,max=50
+        error_message: invalid_username
+        rate_limit:
+          enabled: false
+          name: username_login_rate_limit
+        middleware: []
+
+      - field: email_or_username     # RECOMMENDED: accepts either credential
+        enabled: true
+        repository_method: GetUserByEmailOrUsername
+        validation: required
+        error_message: invalid_identifier
+        json_field: identifier       # [!] required for composite fields
+        rate_limit:
+          enabled: false
+          name: login_rate_limit
+        middleware: []
+
+    # ── REGISTER FIELDS ──────────────────────────────────────────────────────
+    #  What users provide at sign-up. Order matters (DTO + HTML form order).
+    #  These live under `authentication:`, NOT under `models:`.
+    #  Per-field keys:
+    #    field             [C]  JSON tag / form field name (snake_case)
+    #    type              [C]  Go MODEL type (what GORM stores)
+    #    dto_type          [C]  Go DTO type (what the API receives)
+    #    required          [O]  [D: false] validator enforces presence
+    #    unique            [O]  [D: false] if true you MUST give repository_check
+    #    validation        [O]  validator tags. Use "omitempty,..." when
+    #                           required: false
+    #    repository_check  [?]  repo method that checks uniqueness (null = none)
+    #    sensitive         [O]  [D: false] true = hidden from EVERY JSON response
+    #    ── file upload only ──
+    #    file_upload       [?]  true → registration becomes multipart/form-data
+    #    form_field        [O]  HTML form field name [D: same as field]
+    #    model_field       [O]  store the upload in a DIFFERENT model field
+    #                           (accept "profile_image", save to "Avatar")
+    #    max_size_mb       [O]  [D: 5]
+    #    allowed_types     [O]  MIME whitelist; empty list = allow all
+    #    storage_path      [O]  directory for saved files
+    #    filename_pattern  [O]  placeholders: {user_id} {timestamp}
+    #  Pointer types ("*string") = nullable in DB and optional in the DTO.
+    register_fields:
+      - field: email
+        required: true
+        unique: true
+        validation: required,email
+        repository_check: GetUserByEmail
+        type: string
+        dto_type: string
+        sensitive: false
+
+      - field: username
+        required: true
+        unique: true
+        validation: required,min=3,max=50
+        repository_check: GetUserByUsername
+        type: string
+        dto_type: string
+
+      - field: fullname
+        required: true
+        unique: false
+        validation: required,min=2
+        repository_check: null       # no uniqueness check
+        type: string
+        dto_type: string
+
+      - field: phone                 # [X] optional + unique + nullable example
+        required: false
+        unique: true
+        validation: omitempty,e164   # [!] "omitempty" REQUIRED when required:false
+        repository_check: GetUserByPhone
+        type: "*string"
+        dto_type: "*string"
+
+      - field: password
+        required: true
+        unique: false
+        validation: required,min=8
+        type: string
+        dto_type: string
+        sensitive: true              # [!] NEVER returned in any API response
+
+      - field: profile_image         # [X] FILE UPLOAD example (needs storage)
+        required: false
+        file_upload: true
+        type: "*multipart.FileHeader"       # [!] must be pointer FileHeader
+        dto_type: "*multipart.FileHeader"
+        form_field: profile_image
+        model_field: Avatar
+        max_size_mb: 5
+        allowed_types:
+          - image/jpeg
+          - image/png
+          - image/webp
+        storage_path: uploads/profiles
+        filename_pattern: profile_{user_id}_{timestamp}
+
+    # ── NAME POOL ────────────────────────────────────────────────────────────
+    #  [O] Used by social auth & the JWT display name. The generator scans this
+    #  list top-to-bottom and picks the FIRST entry that also appears in
+    #  register_fields. If none match, it falls back to "fullname".
+    name_pool:
+      - fullname
+      - name
+      - display_name
+      - first_name
+
+  # ───────────────────────────────────────────────────────────────────────────
+  #  EMAIL / PASSWORD — local authentication
+  # ───────────────────────────────────────────────────────────────────────────
+  email_password:
+    enabled: true                    # [C] required for local register/login
+    bcrypt_cost: 14                  # [O] range 4–31. 10–14 normal; 14+ is slow
+    password_validation:             # [O] enforced on register & change password
+      min_length: 8                  #     must be >= 1
+      require_uppercase: true        #     A-Z
+      require_lowercase: true        #     a-z
+      require_number: true           #     0-9
+      require_special: true          #     symbol
+
+    # ── Forgot password ── [?] needs root email.enabled: true
+    forgot_password:
+      enabled: true
+      otp_expiry: 10m                # Go duration: 10m, 1h, 24h
+      repository_method: GetUserByEmailOrUsernameForgot
+      identifier_field: email_or_username   # [C] email | username | email_or_username
+      rate_limit:
+        enabled: false
+        name: forgot_password_rate_limit
+      middleware: []
+
+    # ── Change password ──
+    change_password:
+      enabled: true
+      require_old_password: true     # false = admin-style reset without old pw
+      rate_limit:
+        enabled: false
+        name: change_password_rate_limit
+      middleware: []
+
+  # ───────────────────────────────────────────────────────────────────────────
+  #  EMAIL VERIFICATION — [!] requires root email.enabled: true (else ABORT)
+  # ───────────────────────────────────────────────────────────────────────────
+  email_verification:
+    enabled: true
+    require_on_registration: true    # true = login rejected until verified
+    otp_length: 6                    # digits only; 4–8 recommended
+    otp_expiry: 10m
+    rate_limit:
+      enabled: false
+      name: email_verification_rate_limit
+    middleware: []
+
+  # ───────────────────────────────────────────────────────────────────────────
+  #  SOCIAL AUTH — supported providers: google, facebook (only these two)
+  # ───────────────────────────────────────────────────────────────────────────
+  #  Each provider needs:
+  #    1. OAuth credentials in env vars (the *_env keys hold the VAR NAMES)
+  #    2. repository_method — looks up a user by provider ID
+  #    3. field_mapping — copies OAuth payload fields into your User model
+  #  endpoints.api.enabled → POST /api/auth/<provider>  (ID-token, for mobile)
+  #  endpoints.web.enabled → GET /auth/<provider>/login (OAuth2 redirect)
+  #                          [!] needs session.enabled: true
+  social_auth:
+    google:
+      enabled: true
+      client_id_env: GOOGLE_CLIENT_ID
+      client_secret_env: GOOGLE_CLIENT_SECRET
+      redirect_url_env: GOOGLE_REDIRECT_URL
+      success_redirect: /dashboard        # web flow final redirect
+      repository_method: GetUserByGoogleID
+      field_mapping:
+        - source: name                    # from Google userinfo payload
+          target: Fullname                # to your User model field
+          required: false
+        - source: picture
+          target: Avatar
+          required: false
+      endpoints:
+        api:
+          enabled: true
+        web:
+          enabled: true
+          callback_path: /auth/google/callback
+
+    facebook:
+      enabled: true
+      client_id_env: FACEBOOK_CLIENT_ID
+      client_secret_env: FACEBOOK_CLIENT_SECRET
+      redirect_url_env: FACEBOOK_REDIRECT_URL
+      success_redirect: /dashboard
+      repository_method: GetUserByFacebookID
+      field_mapping:
+        - source: name
+          target: Fullname
+          required: false
+      endpoints:
+        api:
+          enabled: true
+        web:
+          enabled: true
+          callback_path: /auth/facebook/callback
+
+  # ───────────────────────────────────────────────────────────────────────────
+  #  WEB AUTH — server-rendered pages (HTMX / forms)
+  # ───────────────────────────────────────────────────────────────────────────
+  #  [!] MASTER RULE: web_auth.enabled REQUIRES root session.enabled: true.
+  #  Every endpoint accepts:  enabled · middleware [O] · rate_limit {enabled,name} [O]
+  web_auth:
+    enabled: true
+    endpoints:
+      base_path: '/user/'            # prefix for all web auth routes
+      login:
+        enabled: true
+        rate_limit: { enabled: false, name: login_rate_limit }
+      signup:
+        enabled: true
+        middleware: []
+        rate_limit: { enabled: false, name: signup_rate_limit }
+      logout:
+        enabled: true
+        rate_limit: { enabled: false, name: logout_rate_limit }
+      verify_email:
+        enabled: true
+        middleware:
+          - login                    # must be logged in to see the verify page
+        rate_limit: { enabled: false, name: verify_email_rate_limit }
+      forgot_password:
+        enabled: true
+        rate_limit: { enabled: false, name: forgot_password_rate_limit }
+      reset_password:
+        enabled: true
+        rate_limit: { enabled: false, name: reset_password_rate_limit }
+
+  # ── LOGOUT ── In stateless JWT mode this is mostly a client-side hint.
+  #    If you add a token blacklist later, guard it behind this flag.
+  logout:
+    enabled: true
+    clear_tokens: true
+
+  # ── REGISTER MIDDLEWARE ── [O] extra middleware ONLY on the register endpoint.
+  #    Example: [captcha, invite_code]   (names must be in middleware.definitions)
+  register_middleware: []
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SECTION 3 — MIDDLEWARE
+# ═══════════════════════════════════════════════════════════════════════════════
+#  THE MIDDLEWARE RULES (short version)
+#   1. Any middleware name used on a controller / endpoint / rbac_config MUST
+#      exist in middleware.definitions — otherwise the generator ignores it.
+#   2. Only TWO names are true built-ins that need no definition entry:
+#         web_auth  → session-based, provides user_id (+role) in c.Locals()
+#         api_auth  → JWT bearer, provides user_id (+role) in c.Locals()
+#      Every other name (even "user_auth") must be declared under
+#      middleware.definitions with claims user_id and role, or it is treated as
+#      providing NO auth context.
+#   3. Endpoint with ownership.enabled OR an rbac ".own" permission →
+#      its middleware chain MUST provide user_id AND role. If not, ownership is
+#      force-disabled at generation time (console warning only, no build error).
+#   4. Combined middleware is allowed; for ownership it MUST contain a component
+#      that provides user_id and role.
+#   5. Custom middleware must be declared in definitions before use.
+# ═══════════════════════════════════════════════════════════════════════════════
+middleware:
+
+  # ── CORE SYSTEM ────────────────────────────────────────────────────────────
+  maintenance:                       # [O] maintenance mode
+    enabled: true
+    mode_key_env: MAINTENANCE_MODE   # env var; set to "true" to enter maintenance
+    exclude_paths:                   # paths that stay reachable
+      - /under-maintenance
+      - /static/
+      - /health
+    redirect_path: /under-maintenance        # web requests are redirected here
+    api_error_code: "service_unavailable_maintenance"   # API error key
+
+  database:                          # [O] injects the DB handle into c.Locals()
+    enabled: true
+    context_key: "db"
+  # # ═══════════════════════════════════════════════════════════════════════
+  # ── GLOBAL MIDDLEWARE ──────────────────────────────────────────────────────
+  cors:
+    enabled: true
+    allow_origins: "*"               # [!] restrict to your domains in production
+    allow_headers: "Origin, Content-Type, Accept, Authorization"
+    allow_methods: "GET, POST, PUT, DELETE, OPTIONS, PATCH"
+    allow_credentials: false
+
+  compression:
+    enabled: true
+    level: best_speed                # best_speed | best_compression | default_compression
+
+  logging:
+    enabled: true
+    log_body: false                  # [!] true may log passwords / tokens
+
+  csrf:                              # recommended whenever web_auth is on
+    enabled: true
+    header: X-CSRFToken              # header name for API requests
+    form_field: csrf_token           # form field name for HTML forms
+    cookie_name: csrf_
+    same_site: Lax                   # Lax | Strict | None
+    expiration: "1 * time.Hour"
+    context_key: csrf
+
+  rate_limit:                        # global rate limiting switch
+    enabled: true                    # (per-route limits are defined below
+                                     #  under definitions with type: rate_limit)
+
+  # ── FEATURE TOGGLES ────────────────────────────────────────────────────────
+  rbac:
+    enabled: true                    # only enable if you have the RBAC service (SECTION 4)
+
+  dashboard:
+    enabled: true                    # needs: rbac enabled + helpers.GetDashboardBasePath()
+                                     #        (generated from rbac.roles[].dashboard_path)
+
+  # ── WEB AUTH (session / cookie) ────────────────────────────────────────────
+  web_auth:
+    enabled: true
+    email_verification_enabled: false   # true = unverified users are redirected
+    redirects:
+      login: "/login"
+      verify_email: "/auth/verify"
+      server_error: "/server-error"
+    # AUTO-CLAIMS — added by the generator, NEVER list them yourself:
+    #    user_id  → int64    (always, from User.ID)
+    #    email    → string  (if email_password or social_auth is enabled)
+    #    role     → string  (if rbac enabled, from User.Role)
+    #    verified → bool    (if email_verification enabled, from User.Verified)
+    #  Auto-claims are ALWAYS pushed to c.Locals() (no push_to_locals needed).
+    #
+    # EXTRA CLAIMS — only User-model fields beyond the four above.
+    #  [!] type MUST match the User model field type exactly.
+    #  [!] Declare `claims:` ONCE only (YAML does not allow duplicate keys).
+    claims:
+      - name: fullname               # User.Fullname → string
+        type: string
+      - name: avatar                 # User.Avatar → string
+        type: string
+      - name: bio                    # User.Bio → *string (pointer)
+        type: '*string'
+      - name: post_count             # User.PostCount → int
+        type: int
+      # - name: username             # User.Username → string
+      #   type: string
+    verify_exclude_paths:            # paths that skip the "verified" check
+      - /auth/verify
+      - /auth/logout
+      - /auth/resend-verification
+
+  # ── API AUTH (JWT bearer) ──────────────────────────────────────────────────
+  api_auth:
+    enabled: true
+    secret_key_env: JWT_SECRET       # env var holding the signing key
+
+    refresh_token:
+      enabled: true
+      expiry: 168h                   # 7 days
+      rotate_on_refresh: true        # issue a new refresh token on each refresh
+      rate_limit:
+        enabled: false
+        name: refresh_token_rate_limit
+      middleware: []
+    header_name: Authorization       # header to read
+    scheme: Bearer                   # prefix to strip ("Bearer ", "Token ")
+    algorithm: HS256                 # HS256|HS384|HS512 (HMAC secret)
+                                     # RS256|RS384|RS512 (RSA PEM keys)
+                                     # ES256|ES384|ES512 (ECDSA PEM keys)
+    expiry_hours: 24                 # token lifetime
+    # Auto-claims (user_id, email, role, verified) exactly as in web_auth above.
+    # Extra claims only:
+    claims:
+      - name: fullname
+        type: string
+      - name: avatar
+        type: string
+      - name: bio
+        type: '*string'
+      - name: post_count
+        type: int
+
+  # ═════════════════════════════════════════════════════════════════════════
+  #  MIDDLEWARE DEFINITIONS — declare every custom middleware here
+  # ═════════════════════════════════════════════════════════════════════════
+  #  Available types (pick what you need, delete the rest):
+  #    jwt · api_key · session_auth · rate_limit · header_check · combined ·
+  #    ownership_check · role_check · custom
+  #  Minimal form (enough for model-level use): name + type + claims [user_id, role]
+  # ─────────────────────────────────────────────────────────────────────────
+  definitions:
+
+    # ── 1. JWT  (type: jwt) ────────────────────────────────────────────────
+    #  Generates: <Name>Middleware() + jwt.Generate<Name>Token() +
+    #             jwt.Validate<Name>Token() + <Name>TokenPayload
+    #  Use for:   API tokens, app-check tokens, service-to-service auth
+    - name: user_auth                 # referenced by rbac / models / endpoints
+      type: jwt
+      description: "Standard user JWT — used by auth system"
+      header_name: Authorization      # header to read
+      scheme: Bearer
+      secret_key_env: JWT_SECRET
+      algorithm: HS256
+      endpoint: generate_user_token   # [O] POST /api/auth/generate_user_token (omit = middleware only)
+      expiry_hours: 24
+      middleware:                     # who may call the generation endpoint
+        - auth                        # must be authenticated first
+        # - admin                     # or require an admin role
+      context_key: user               # c.Locals("user", *UserAuthTokenPayload)
+      claims:
+        # claim options: name [C] · type [C] · required · push_to_locals · source
+        #   type:   int64 | int | int64 | float64 | string | bool | []string
+        #   source: input  = from HTTP request body when GENERATING the token
+        #           config = from viper config (needs config_key)
+        #           local  = from fiber Locals (needs local_key)
+        - name: user_id
+          type: int64
+          required: true              # missing in token → validation fails
+          push_to_locals: true        # → c.Locals("user_id", value)
+          source: input
+          # config_key: APP_ID        # [?] required if source: config
+          # local_key: device_id      # [?] required if source: local
+        - name: email
+          type: string
+          required: true
+          push_to_locals: true
+        - name: role
+          type: string
+          required: false             # optional claim — missing is OK
+          push_to_locals: true
+        - name: balance
+          type: float64
+          push_to_locals: false       # validated but NOT pushed to Locals
+        - name: permissions
+          type: '[]string'
+          push_to_locals: true
+        - name: app_id
+          type: string
+          source: config
+          config_key: APP_ID
+          required: true              # on validate: must MATCH the viper config value
+        - name: request_ip
+          type: string
+          source: local
+          local_key: client_ip
+          push_to_locals: false
+
+    # [X] JWT #2 — admin token with its own endpoint
+    - name: admin_token
+      type: jwt
+      header_name: X-Admin-Token
+      scheme: Bearer
+      secret_key_env: ADMIN_TOKEN_SECRET
+      algorithm: HS512
+      endpoint: generate_admin_token
+      expiry_hours: 720
+      depends_on: user_auth           # [O] must name another definition (spelled identically)
+      middleware:
+        - auth
+      claims:
+        - { name: user_id,     type: int64,       required: true, push_to_locals: true, source: input }
+        - { name: role,        type: string,     required: true, push_to_locals: true, source: input }
+        - { name: permissions, type: '[]string', push_to_locals: true, source: input }
+
+    # [X] JWT #3 — middleware only (no endpoint = no generation handler)
+    - name: secure_api
+      type: jwt
+      header_name: X-Auth-Token
+      scheme: Token
+      secret_key_env: JWT_SECRET_SECURE
+      algorithm: HS512
+      claims:
+        - { name: user_id,    type: int64,   required: true,  push_to_locals: true }
+        - { name: tier,       type: string, required: true,  push_to_locals: true }
+        - { name: is_premium, type: bool,   required: false, push_to_locals: true }
+
+    # [X] JWT #4 — flexible (no claims list → accepts ANY claims as raw MapClaims)
+    - name: flexible_jwt
+      type: jwt
+      header_name: Authorization
+      scheme: Bearer
+      secret_key_env: JWT_SECRET
+      algorithm: HS256
+      context_key: jwt_claims         # c.Locals("jwt_claims", jwt.MapClaims)
+
+    # ── 2. API KEY  (type: api_key) ────────────────────────────────────────
+    #  Use for: service-to-service, partners, machine clients. Key is shared
+    #  out-of-band (env / vault), so there is no token endpoint.
+    - name: api_key
+      type: api_key
+      description: "Standard API key validation"
+      header: X-API-Key
+      secret_key_env: API_KEY         # env var holding the expected key
+    - name: partner_key
+      type: api_key
+      description: "Partner-specific API key"
+      header: X-Partner-Key
+      secret_key_env: PARTNER_API_KEY
+
+    # ── 3. SESSION AUTH  (type: session_auth) ──────────────────────────────
+    #  Use for web routes using cookie login. Requires session.enabled: true.
+    - name: web_session
+      type: session_auth
+      description: "Session-based auth for web routes"
+      session_key: authenticated      # key checked in the session store
+      redirect_on_fail: /login        # where unauthenticated users go
+
+    # ── 4. RATE LIMIT  (type: rate_limit) ──────────────────────────────────
+    #  Reference these by name from any `rate_limit: {enabled, name}` block.
+    #  key_generator: ip (client IP) | user_id (c.Locals) | api_key (X-API-Key)
+    #  window: Go duration — 30s, 1m, 1h
+    - { name: ip_rate_limit,      type: rate_limit, description: "IP-based rate limiting",   max_requests: 100,  window: 1m, key_generator: ip }
+    - { name: user_rate_limit,    type: rate_limit, description: "User-based rate limiting", max_requests: 60,   window: 1m, key_generator: user_id }
+    - { name: api_key_rate_limit, type: rate_limit, description: "High limit for API keys",  max_requests: 1000, window: 1h, key_generator: api_key }
+    # Names used by authentication / model examples above (define them to enable limits):
+    # - { name: login_rate_limit, type: rate_limit, max_requests: 5, window: 1m, key_generator: ip }
+
+    # ── 5. HEADER CHECK  (type: header_check) ──────────────────────────────
+    #  Validates required headers. `value` omitted = any value accepted.
+    - name: mobile_headers
+      type: header_check
+      description: "Validate mobile app headers"
+      required_headers:
+        - name: X-App-Version
+        - name: X-Platform
+        - name: X-Device-ID
+    - name: api_version
+      type: header_check
+      description: "Validate API version"
+      required_headers:
+        - name: X-API-Version
+          value: v2                   # must be present AND equal "v2"
+
+    # ── 6. COMBINED  (type: combined) ──────────────────────────────────────
+    #  Layered / multi-factor. Components run IN ORDER — ALL must pass.
+    #  Component types:
+    #    api_auth   hard-wired to the api_auth block above
+    #    api_key    {header, secret_key_env}
+    #    signature  HMAC request signature {header, algorithm: hmac_sha256|hmac_sha512,
+    #               secret_key_env, timestamp_header, timestamp_window, signature_fields[]}
+    #    jwt        BY REFERENCE   → {is_reference: true, jwt_name: <existing definition>}
+    #               INLINE (own)   → {is_reference: false, name, header_name, scheme,
+    #               secret_key_env, algorithm, [endpoint, expiry_hours, middleware], claims[]}
+    #               An inline jwt generates its own Generate/Validate functions + payload.
+    - name: secure_endpoint
+      type: combined
+      description: "API key + Admin JWT + inline device JWT"
+      components:
+        - type: api_auth
+        - type: api_key
+          header: X-API-Key
+          secret_key_env: API_KEY
+        - type: jwt                   # by reference
+          is_reference: true
+          jwt_name: admin_token       # must match a definition above
+        - type: jwt                   # inline
+          is_reference: false
+          name: device_token
+          header_name: X-Device-Token
+          scheme: Bearer
+          secret_key_env: DEVICE_SECRET
+          algorithm: HS256
+          # endpoint: generate_device_token
+          # expiry_hours: 168
+          # middleware: [auth]
+          claims:
+            - { name: device_id,   type: string, required: true, push_to_locals: true }
+            - { name: fingerprint, type: string, push_to_locals: true }
+
+    - name: multi_factor
+      type: combined
+      description: "Multi-factor authentication"
+      components:
+        - type: api_key
+          header: X-API-Key
+          secret_key_env: API_KEY
+        - type: signature
+          header: X-Request-Signature
+          algorithm: hmac_sha256
+          secret_key_env: SIGN_SECRET
+          timestamp_header: X-Timestamp
+          timestamp_window: 5m        # max age of the timestamp
+          signature_fields:           # concatenated to build the signature string
+            - X-Timestamp
+            - X-API-Key
+        - type: jwt
+          is_reference: false
+          name: mfa_token
+          header_name: Authorization  # NOTE: one source example wrote `header:`; the
+                                      # field reference says `header_name` — use that.
+          scheme: Bearer
+          secret_key_env: JWT_SECRET
+          algorithm: HS512
+          endpoint: generate_mfa_token
+          expiry_hours: 1
+          claims:
+            - { name: user_id, type: int64,   required: true }
+            - { name: email,   type: string, required: true }
+
+    # ── 7. OWNERSHIP CHECK  (type: ownership_check) ────────────────────────
+    #  Ensures the user owns the resource. Needs User model + auth enabled.
+    - name: post_owner
+      type: ownership_check
+      description: "Ensure user owns the post"
+      resource_id_param: id           # c.Params("id")
+      user_id_field: UserID           # field on the resource model to compare
+      allow_admin: true               # admins bypass the check
+
+    # ── 8. ROLE CHECK  (type: role_check)  [X] ─────────────────────────────
+    #  Simple role gate WITHOUT the full RBAC service.
+    # - name: admin_only
+    #   type: role_check
+    #   description: "Only admin role allowed"
+    #   allowed_roles: [admin, super_admin]
+
+    # ── 9. CUSTOM  (type: custom)  [X] ─────────────────────────────────────
+    #  Generates a comment/stub only — YOU write the handler.
+    # - name: request_id
+    #   type: custom
+    #   handler: middleware.RequestIDMiddleware   # Go function path
+    #   description: "Adds unique request ID to each request"
+
+  # ── CUSTOM MIDDLEWARE (optional extra list) ────────────────────────────────
+  custom:
+    - name: request_id
+      type: custom
+      handler: middleware.RequestIDMiddleware
+      description: "Adds unique request ID"
+
+  # ═════════════════════════════════════════════════════════════════════════
+  #  FIELD REFERENCE — every key allowed per definition type
+  # ═════════════════════════════════════════════════════════════════════════
+  #  jwt              name* type* description header_name scheme secret_key_env
+  #                   algorithm endpoint expiry_hours middleware[] context_key
+  #                   depends_on claims[]{name type required push_to_locals
+  #                   source config_key local_key}
+  #  api_key          name* type* description header secret_key_env
+  #  session_auth     name* type* description session_key redirect_on_fail
+  #  rate_limit       name* type* description max_requests window key_generator
+  #  header_check     name* type* description required_headers[]{name value?}
+  #  combined         name* type* description components[]  (see section 6 above)
+  #  ownership_check  name* type* description resource_id_param user_id_field allow_admin
+  #  role_check       name* type* description allowed_roles[]
+  #  custom           name* type* handler description
+  #  (* = required)
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SECTION 4 — RBAC  (Role-Based Access Control)
+# ═══════════════════════════════════════════════════════════════════════════════
+#  PREREQUISITES (hard errors if not satisfied)
+#   1. authentication.enabled MUST be true.
+#   2. `models` MUST contain a model whose name == project.user_model_name, and
+#      that model MUST have the field named by rbac.model_field (default Role).
+#   3. middleware.api_auth OR middleware.web_auth SHOULD be enabled so user_id
+#      and role are injected into fiber Locals (the `role` claim is auto-added).
+#   4. Any middleware name referenced inside rbac.controller.middleware must
+#      exist in middleware.definitions.
+#
+#  This block is the MASTER SWITCH for every model's `rbac_config:` block —
+#  if rbac.enabled is false/missing, ALL model rbac_config blocks are ignored
+#  project-wide (there is no per-model override).
+#
+#  COMPULSORY keys:  enabled · default_role · all_privileges · model_field · roles
+#  OPTIONAL keys:    service_name · service_var · handler_type · cache ·
+#                    controller · web_dashboard (defaults are injected)
+# ═══════════════════════════════════════════════════════════════════════════════
+rbac:
+  enabled: true                  # [C] master switch; false skips ALL RBAC generation
+
+  service_name: RBACService      # [O] Go struct name of the RBAC service [D: RBACService]
+  service_var: rbacService       # [O] Go VARIABLE name used by model generators [D: rbacService]
+  handler_type: decorated        # [O] only value shown in your references: "decorated"
+
+  default_role: user             # [C] fallback role; MUST exist in roles[] below.
+                                 #     (websocket: every OTHER role is treated as "staff")
+  all_privileges: super_admin    # [C] role that BYPASSES every permission check
+  model_field: Role              # [C] User-model field that stores the role string
+
+  # [O] Cache backend for permission caching:
+  #       local  → in-memory TTL cache (sync.RWMutex + map). Single instance. [D]
+  #       redis  → needs root redis.enabled: true; else falls back to local with a warning.
+  #     The generator emits ONLY the code for the chosen backend.
+  cache: local
+
+  # [C] At least one role. Roles are NOT a whitelist: a role used in a model's
+  #     rbac_config but not listed here still works for permission checks — listing
+  #     it only supplies dashboard_path (unlisted roles default to "/{role_name}").
+  #     Per-role keys:  name [C] · dashboard_path [O] (used by GetDashboardBasePath)
+  roles:
+    - name: super_admin
+      dashboard_path: /super-admin
+    - name: admin
+      dashboard_path: /admin
+    - name: moderator            # also used by websocket pools (SECTION 12)
+      dashboard_path: /moderator
+    - name: user
+      dashboard_path: /dashboard
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  CONTROLLER — REST API endpoints (JSON)   [O]
+  #  Omit the whole block to disable RBAC API handlers.
+  #  Generates: internal/api/handlers/rbac.go
+  #
+  #  auto_generate_routes: true  → EVERY method below is auto-enabled; you only
+  #       write a method to disable it ( X: {enabled: false} ) or add per-method
+  #       middleware ( X: {middleware: [admin]} ).
+  #  auto_generate_routes: false → you must enable each method explicitly.
+  # ─────────────────────────────────────────────────────────────────────────
+  controller:
+    enabled: true
+    auto_generate_routes: true   # true = all methods auto-enabled; false = manual opt-in
+    base_path: /api/rbac         # [O] URL prefix
+    tag: RBAC Management         # [O] Swagger tag
+    middleware: [user_auth]               # [O] global middleware for the RBAC route group
+                                 # [!] if you set auto_generate_routes: true you should
+                                 #     put an admin-level middleware here, otherwise
+                                 #     anyone could edit roles.
+    # [X] AVAILABLE METHODS (each accepts {enabled, middleware}):
+    #   ListRoles · GetRole · CreateRole · DeleteRole · ListPermissions ·
+    #   GetUserOverrides · SetUserOverride · RemoveUserOverride ·
+    #   BulkUpdateRolePermissions · GetUserPermissions · InvalidateCache
+    # ListRoles:
+    #   enabled: true
+    #   middleware: []
+    # DeleteRole:
+    #   enabled: false           # disable one method explicitly
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  WEB DASHBOARD — renders the RBAC admin pages only (data goes via controller)
+  # ─────────────────────────────────────────────────────────────────────────
+  web_dashboard:
+    enabled: true                    # [C] the only required line
+    # base_path: /rbac               # [O]
+    middleware: [web_auth]         # [O] [D: [web_auth]]
+    # pages: { manage_overrides: false }   # [O] pages: manage_roles | manage_overrides
+    # context:                       # [O] extra data the pages need
+    #   need_user: true              #     loginUser on every page
+    #                                #     (RBAC pages default to FALSE — role is already in Locals)
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SECTION 5 — SHARED ENUMS & STRUCTS  (generated into domain/types.go)
+# ═══════════════════════════════════════════════════════════════════════════════
+#  [O] Both blocks are optional. Define a type once, reuse it from any model field.
+
+enums:
+  - name: Visibility              # referenced by name from any model field: type: Visibility
+    values: [public, private, unlisted]
+    default: public
+  - name: Priority
+    values: [low, normal, high, urgent]
+    default: normal
+
+structs:
+  # Struct rules:
+  #   • JSON usage  → stored as ONE jsonb column (type: SeoMeta)
+  #   • embedded    → real columns (storage: embedded, prefix: x_)
+  #   [!] A struct used as `embedded` must NOT also be used as jsonb anywhere.
+  - name: SeoMeta                 # JSON-only (never embedded)
+    fields:
+      - { name: Title,       type: string,     json: title }
+      - { name: Description, type: "*string",  json: description }
+      - { name: Keywords,    type: "[]string", json: keywords }   # plain slice inside JSON
+
+  - name: Address                 # EMBEDDED only: Post.Shipping and User.Home
+    fields:
+      - { name: Street,  type: string, sql_type: "varchar(120)", json: street }
+      - { name: City,    type: string, sql_type: "varchar(80)", index: true, json: city }
+      - { name: Zip,     type: "*string", sql_type: "varchar(12)", json: zip }
+      - { name: Country, type: string, sql_type: "char(2)", default: US, json: country }
+
+  - name: GeoPoint                # JSON-only, used by Post.Location
+    fields:
+      - { name: Lat, type: float64, json: lat }
+      - { name: Lng, type: float64, json: lng }
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SECTION 6 — MODELS
+# ═══════════════════════════════════════════════════════════════════════════════
+#  COMPULSORY keys per model: name, fields.  Everything else is optional.
+#
+#  MODEL-LEVEL KEYS
+#    name                [C]  PascalCase Go struct name
+#    table_name          [O]  [D: lower(name)+"s"]
+#    soft_delete         [O]  true  | {enabled, include_hard_delete, include_restore}
+#                             [!] Response only includes deleted_at with the DICT form
+#    timestamps          [O]  [D: false] adds CreatedAt/UpdatedAt
+#                             [!] if false and you sort by created_at, add the field yourself
+#    pagination          [O]  [D: false] [!] false → List() returns ALL rows
+#    file_upload_defaults[O]  {storage_path, max_size_mb, allowed_types[], required}
+#    filters             [O]  fields exposed as query filters ("search" = full-text)
+#    sort_by             [O]  whitelist of sortable columns
+#    search_fields       [O]  columns searched when filters includes "search"
+#    default_sort_field  [O]  [D: created_at]      default_sort_order [O] asc|desc [D: desc]
+#    structs             [O]  model-owned structs (written into <model>.go)
+#    fields              [C]  see FIELD KEYS
+#    relations           [O]  see RELATION KEYS
+#    dtos                [O]  see DTO KEYS
+#    custom_getters      [O]  extra repository queries exposed as routes
+#    controller          [O]  REST CRUD (omit = model + repository only)
+#    web_dashboard       [O]  server-rendered pages derived from controller
+#    batch_operations    [O]  repository bulk methods (NOT HTTP endpoints)
+#
+#  FIELD KEYS
+#    name [C] PascalCase · type [C] · json [O] ("-" hides it) ·
+#    validate [O] validator/v10 · storage [O] "embedded" ·
+#    merge [O] true on struct/jsonmap → partial updates MERGE instead of replace ·
+#    enum [?] for type: enum → { name, values[], default }
+#
+#    COLUMN CONSTRAINTS — direct YAML attributes (replaces the old `gorm:` tag string).
+#    The generator no longer parses `gorm:` — if a field still has one it prints a
+#    one-line warning and ignores the value. Migrate every `gorm:` token to the
+#    matching attribute below:
+#
+#      primary: true           PRIMARY KEY
+#      auto_increment: true     auto-incrementing PK (only meaningful with primary: true)
+#      not_null: true           NOT NULL constraint     [!] underscore, NOT a space
+#      unique: true             column-level UNIQUE constraint
+#      index: true              creates a B-tree index on the column
+#      default: <value>         DEFAULT clause. YAML native types drive SQL emission:
+#                                  bool:  default: false         → DEFAULT false
+#                                  int:   default: 0             → DEFAULT 0
+#                                  float: default: 1.5           → DEFAULT 1.5
+#                                  str:   default: local         → DEFAULT 'local'
+#                                                                                  (auto-quoted)
+#                                  SQL fn:default: "now()"       → DEFAULT now()  (verbatim)
+#                                  null:  default: null          → (no DEFAULT clause emitted)
+#      column: <name>           override the snake_case column name
+#      sql_type: <pg type>      overrides the inferred Postgres type
+#                                  e.g. uuid · varchar(20) · char(2) · bigint[] · jsonb
+#      prefix: <prefix>         only used by JSON-mode struct rendering
+#                                  (replaces the old `embeddedPrefix:` gorm token)
+#
+#    [!] json:"-" + listing the field in response.fields → warning, field dropped.
+#  SUPPORTED TYPES
+#    string int64 int int64 float64 bool time.Time *time.Time *string *int64 (pointer = nullable)
+#    []string []int64 []bool []float64   → Postgres arrays (pq.*Array)
+#    jsonb (json.RawMessage) · jsonmap (json.RawMessage)
+#    <StructName> / *<StructName> / []<StructName>  → jsonb (or embedded)
+#    enum (inline) or an enum name from SECTION 5
+#
+#  RELATION KEYS
+#    name [C] · type [C] has_one|has_many|belongs_to|many_to_many ·
+#    model [C] target model · foreign_key [O/C] FK column (on TARGET for has_*,
+#    on THIS model for belongs_to) · join_table [C for many_to_many] ·
+#    on_delete: CASCADE       # SET NULL | RESTRICT | NO ACTION | CASCADE
+#  DTO KEYS
+#    name [C] · type [C] create|update · enabled [O] · partial [O] (update: all
+#    pointers + omitempty) · fields [C] model fields · custom_fields [O]
+#    {name,type,json,validate} · file_fields [O] { Field: file|string }
+#    ("file" = multipart upload, "string" = plain URL)
+#
+#  ───────────────────────────────────────────────────────────────────────────
+#  CROSS-REFERENCE RULES — copy-paste between models is the #1 cause of bugs
+#  ───────────────────────────────────────────────────────────────────────────
+#   1. dtos[].fields → must be fields of THAT model            (hard ERROR)
+#   2. controller.*.dto → must match a dtos[].name of THAT model
+#                         (miss = warning + silently uses first DTO of that type;
+#                          treat "matches no dto" as build-blocking)
+#   3. *.response.fields → fields of the model the response belongs to
+#                         (unknown names dropped with a warning)
+#   4. include_relations[].name / nested_relations[].name → a relation declared
+#      on the model; nested ones chain onto the RELATED model  (hard ERROR)
+#   5. include_relations[].select_fields / custom_data[].select_fields → fields of
+#      the RELATED model / custom_data repo, not the current model
+#   6. filters / sort_by (model-level and getter-level) → fields of that model
+#   7. query_params that should FILTER must ALSO be in `filters:` — a query_params
+#      entry alone is only parsed/typed/documented. A name matching no field is
+#      treated as a control param (e.g. include_posts); add allow_non_field: true
+#      to keep it deliberately.
+#   8. auto_fields[].field (or .name — both keys are accepted) → a real field on
+#      THIS model (checked only at Go compile time otherwise)
+#   9. Permission strings ("user.view.own") should be prefixed with the model's
+#      own lowercase name — a mismatched prefix never matches.
+#  10. On the user model do NOT list `id` in filters on an endpoint with
+#      ownership — it creates a duplicate struct key (invalid Go).
+#
+#  PERMISSION SUFFIX RULES (rbac_config)
+#    "user.view"       → full access, no ownership check
+#    "user.view.own"   → ownership-scoped
+#    both present      → handler decides at runtime from the caller's role
+#    Operation keys:   create · list · get · update · delete
+#    Empty list [] = that role has NO permission for the operation.
+#    A role with no `permissions:` (e.g. super_admin) relies on all_privileges.
+# ═══════════════════════════════════════════════════════════════════════════════
+models:
+
+  # ==========================================================================
+  #  MODEL: User  (SPECIAL — auto-receives auth fields from SECTION 2)
+  # ==========================================================================
+  - name: User
+    table_name: users
+
+    soft_delete:                       # dict form → response includes deleted_at
+      enabled: true
+      include_hard_delete: true        # repo supports hard delete (Unscoped)
+      include_restore: true            # repo supports restore
+    timestamps: true
+
+    file_upload_defaults:              # applies to ALL upload fields of this model
+      storage_path: uploads/posts
+      max_size_mb: 5
+      allowed_types: [image/jpeg, image/png, image/webp]
+      required: false
+
+    pagination: true
+
+    filters:                           # "id" intentionally omitted (ownership rule #10)
+      - email
+      - username
+      - role
+      - verified
+      - is_active
+      - search                         # triggers full-text search
+    sort_by: [created_at, updated_at, fullname, email, username, post_count]
+    search_fields: [fullname, email]   # WHERE LOWER(fullname) LIKE ? OR ...
+    default_sort_field: created_at
+    default_sort_order: desc
+
+    fields:
+      - { name: ID,       type: string, sql_type: uuid, primary: true, auto_increment: true, json: id }
+      - { name: Username, type: string, unique: true, not_null: true, index: true, json: username, validate: "required,min=3,max=50,alphanum" }
+      - { name: Email,    type: string, unique: true, not_null: true, index: true, json: email,    validate: "required,email" }
+      - { name: Password, type: string, not_null: true, json: "-" }     # [!] NEVER expose
+      - { name: Fullname, type: string, not_null: true, json: fullname, validate: "required,min=2,max=100" }
+      - { name: Bio,      type: "*string", sql_type: text, json: bio }   # omitempty auto-added for pointers
+      - { name: Avatar,   type: string, default: https://api.dicebear.com/7.x/avataaars/svg, json: avatar }
+      - { name: Verified, type: bool, default: false, json: verified }
+      - { name: IsActive, type: bool, default: true, json: is_active }
+      - { name: PostCount,     type: int, default: 0, json: post_count }
+      - { name: FollowerCount, type: int, default: 0, json: follower_count }
+
+      # ROLE FIELD — define it ONCE. rbac.model_field points at it. Two styles:
+      # STYLE 1 (active): INLINE ENUM → generates `type UserRole string` in user.go.
+      #   Generator auto-adds validate:"oneof=..." and type:varchar(20);default:'user'.
+      #   Keep the values in sync with rbac.roles!
+      - name: Role
+        type: enum
+        enum: { name: UserRole, values: [user, moderator, admin, super_admin], default: user }
+      # STYLE 2 (alternative, delete STYLE 1 if you use it): plain string
+      # - name: Role
+      #   type: string
+      #   sql_type: "varchar(20)", default: user
+      #   json: role
+      #   validate: oneof=user moderator admin super_admin   # [!] must match rbac.roles
+
+      # EMBEDDED STRUCT → real columns home_street, home_city, home_zip, home_country
+      - { name: Home, type: "*Address", storage: embedded, prefix: home_ }
+
+    relations:
+      - name: Posts
+        type: has_many
+        model: Post
+        foreign_key: AuthorID          # FK on the TARGET table [D: <ThisModel>ID]
+        # on_delete: CASCADE       # SET NULL | RESTRICT | NO ACTION | CASCADE
+        
+#
+
+        # omitempty: true
+        # json: posts
+
+    dtos:
+      - name: RegisterUserRequest
+        type: create
+        enabled: true
+        fields: [Username, Email, Password, Fullname]
+        custom_fields:                 # extra fields NOT in the model
+          - { name: ConfirmPassword, type: string, json: confirm_password, validate: "required,eqfield=Password" }
+        file_fields: {}
+
+      - name: CreateUserByAdminRequest
+        type: create
+        enabled: true
+        fields: [Username, Email, Password, Fullname, Avatar, Bio]
+        file_fields:
+          Avatar: file                 # upload handling in handler
+
+      - name: UpdateProfileRequest
+        type: update
+        partial: true                  # pointers + omitempty
+        enabled: true
+        fields: [Fullname, Avatar, Bio]
+        file_fields:
+          Avatar: string               # client sends a URL, not a file
+
+      - name: UpdateAvatarRequest
+        type: update
+        partial: false                 # [!] ALL fields required; nil checks skipped
+        enabled: true
+        fields: [Avatar]
+        file_fields:
+          Avatar: file
+
+      - name: AdminUpdateUserRequest
+        type: update
+        partial: true
+        enabled: true
+        fields: [Username, Email, Fullname, Bio]
+        custom_fields:
+          - { name: Role,     type: string, json: role, validate: "omitempty,oneof=user moderator admin super_admin" }
+          - { name: IsActive, type: bool,   json: is_active }
+
+    # ── CUSTOM GETTERS ──────────────────────────────────────────────────────
+    #  Extra repository queries exposed as API/web routes.
+    #  keys: name [C] · fields [O] (WHERE criteria, [] = none) · field_types [O]
+    #        · unique [O] (true → GetOne(), false → List()) · pagination [O] ·
+    #        filters / sort_by / default_sort_* [O] · response [O, strongly
+    #        recommended — without it the endpoint returns an empty success] ·
+    #        controller [O]
+    #  response keys: fields [] (empty = all NON-sensitive) · include_relations
+    #        [{name, select_fields, sort_by, limit, nested_relations}] · limit
+    #  controller keys: enabled · path · method · middleware · rbac_config ·
+    #        description · query_params · rate_limit
+    #  [!] password/token/secret-like fields are ALWAYS dropped from responses.
+    custom_getters:
+      - name: GetByEmail
+        fields: [email]
+        field_types: [string]
+        unique: true
+        response:
+          fields: []
+          include_relations:
+            - name: Posts
+              select_fields: [id, title]
+              sort_by: created_at desc       # only for has_many / many_to_many
+              limit: 5
+        controller:
+          enabled: true
+          path: /api/users/by-email
+          method: GET
+          middleware: [api_auth]
+          rbac_config:
+            - name: super_admin
+              middleware: []
+            - name: admin
+              middleware: []
+              permissions: [user.view]       # no ".own" = unrestricted
+            - name: user
+              permissions: [user.view.own]   # ".own" = ownership-scoped
+          description: Get user by email with posts
+          query_params:
+            - { name: include_posts, type: bool, default: false }   # control param (not a field)
+          rate_limit:
+            enabled: false
+            name: get_by_email_rate_limit
+
+      - name: GetByUsername
+        fields: [username]
+        field_types: [string]
+        unique: true
+        response: { fields: [] }
+        controller:
+          enabled: true
+          path: /api/users/by-username
+          method: GET
+          middleware: []
+
+      - name: GetActiveAuthors
+        fields: []                           # no path params → pure list endpoint
+        field_types: []
+        unique: false
+        pagination: true
+        filters: [role, verified, search]
+        sort_by: [post_count, follower_count, created_at]
+        default_sort_field: post_count
+        default_sort_order: desc
+        response:
+          fields: [id, email, verified]      # explicit columns
+        controller:
+          enabled: true
+          path: /api/users/authors
+          method: GET
+          middleware: [api_auth]
+          rbac_config:
+            - name: super_admin
+              middleware: []
+            - name: admin
+              middleware: []
+              permissions: [user.view.all]
+            - name: user
+              permissions: [user.view.all]
+          description: Get active authors with pagination
+          query_params:
+            - { name: role,     type: string, default: author }
+            - { name: verified, type: bool }
+
+    # ── CONTROLLER (REST API) ───────────────────────────────────────────────
+    #  Generates internal/api/handlers/<model>_handler.go
+    controller:
+      enabled: true                    # [D: true if the controller key exists]
+      base_path: /api/users            # [C]
+      tag: Users                       # [O] Swagger tag [D: model name]
+      middleware: [api_auth]           # [O] applied to ALL endpoints
+      rate_limit:
+        enabled: false
+        name: user_controller_rate_limit
+
+      crud_settings:
+        # RBAC — SINGLE SOURCE OF TRUTH for API permissions. Permissions are
+        # unioned across roles and checked at runtime against the caller's role.
+        rbac_config:
+          - name: super_admin          # [C] must match rbac.roles
+            middleware: []             # [O] extra middleware for this role only
+          - name: admin
+            middleware: []
+            permissions:
+              create: []               # empty = NO create permission
+              list: [user.list]
+              get: [user.view]
+              update: [user.edit]
+              delete: [user.delete]
+          - name: user
+            middleware: []
+            permissions:
+              create: []               # users cannot create other users
+              list: [user.list]
+              get: [user.view.own]     # only their own record
+              update: [user.edit.own]
+              delete: [user.delete.own]
+
+        create:
+          enabled: true
+          middleware: []               # extra beyond controller-level
+          dto: CreateUserByAdminRequest    # [D: auto-resolve] [!] must exist in dtos
+          response:                    # omit → bare SuccessResponse only
+            fields: [ID, Email, Fullname]  # [] = all non-sensitive
+            include_relations:
+              - name: Posts
+                select_fields: [id, title]
+                sort_by: created_at desc
+                limit: 5
+                nested_relations:        # deep nesting: Posts → Author
+                  - name: Author
+                    select_fields: [id, username]
+          custom_data:                 # extra data merged into the JSON response
+            - name: categories         # key in the JSON
+              var: categories          # Go variable name
+              repo: Category           # target repo/model
+              select_fields: [id, name]
+              args: []                 # [] → List(); [id] → Get(id, opts)
+              marshal: true            # true = raw domain model; false = converted
+              sort_by: name asc
+              limit: 10
+          # auto_fields: fill a real field of THIS model automatically
+          #   e.g.  - { field: verified, source: context }  — leave empty for User.
+          auto_fields: []
+          validation:
+            use_validator: true        # [D: true]
+
+        get:
+          enabled: true
+          middleware: [api_auth]
+          response:
+            fields: [ID, Email]
+            include_relations:
+              - { name: Posts, select_fields: [id, title], sort_by: "created_at desc", limit: 5 }
+          custom_data: []
+
+        list:
+          enabled: true
+          pagination: true             # page / page_size query params
+          middleware: [api_auth]
+          limit: 10                    # default page size [D: 10]
+          custom_data:
+            - { name: categories, var: categories, repo: Category, select_fields: [id, name, color, slug], args: [], marshal: true }
+          response:
+            fields: []
+          query_params:                # only FILTERS because "email" is also in filters:
+            - name: email
+              type: enumstring         # string | int | int64 | bool | date | enum | enumstring
+              default: ""
+              # values: [...]          # [C for enum]
+              # format: "2006-01-02"   # [C for date] Go layout string
+              # allow_non_field: true  # keep a param that matches no model field
+
+        update:
+          enabled: true
+          dto: AdminUpdateUserRequest
+          middleware: [api_auth]
+          response:
+            fields: []
+          validation:
+            use_validator: true
+          track_changes: false         # [O] true = only write changed fields.
+                                       # [!] with pointer model fields (Bio *string) + a
+                                       #     partial DTO, BOTH sides must be nil-checked /
+                                       #     dereferenced consistently or it won't compile.
+          rate_limit:
+            enabled: false
+            name: update_rate_limit
+
+        delete:
+          enabled: true
+          hard_delete: false           # true = Unscoped().Delete()
+                                       # [!] needs soft_delete.include_hard_delete: true
+          middleware: [api_auth]
+          custom_data: []
+
+        batch_delete:
+          enabled: true
+          ownership:
+            enabled: false             # true = restrict to the owner's records
+          hard_delete: false
+
+    # ── BATCH OPERATIONS (repository methods only — NOT HTTP endpoints) ─────
+    #  name [C] · update_fields [C] whitelist (for bulk update)
+    #  Variants: DeleteMultiple {soft_delete: true|false} · BatchCreate {batch_size: 100}
+    batch_operations:
+      - { name: BulkUpdateActive, update_fields: [is_active, updated_at] }   # [!] fields must exist on THIS model
+      - { name: BulkVerify,       update_fields: [verified, updated_at] }
+      # - { name: DeleteMultiple, soft_delete: true }
+      # - { name: BatchCreate,    batch_size: 100 }
+
+  # ==========================================================================
+  #  MODEL: Post  (advanced: relations, uploads, enums, jsonb, arrays,
+  #                custom getters with deep nesting, web dashboard)
+  # ==========================================================================
+  - name: Post
+    table_name: posts
+    soft_delete: true                  # shorthand for {enabled: true}
+    timestamps: true
+    pagination: true
+    sort_by: [created_at, updated_at, published_at, view_count, like_count]
+    search_fields: [title, excerpt, content]
+    default_sort_field: published_at
+    default_sort_order: desc
+
+    # MODEL-OWNED STRUCTS → written into post.go
+    structs:
+      # Stored as ONE jsonb column via Post.Config. Shows every JSON-struct feature:
+      # scalar · bool · validate tag · inline enum INSIDE a struct · nested shared
+      # struct · plain slice (NOT pq.StringArray, because it lives inside JSON) · pointer
+      - name: PostConfig
+        fields:
+          - { name: Name,          type: string, json: name, validate: required }
+          - { name: AllowComments, type: bool,   json: allow_comments }
+          - name: Layout
+            type: enum
+            json: layout
+            enum: { name: PostLayout, values: [wide, narrow, in-app], default: wide }
+          - { name: Seo,        type: SeoMeta,   json: seo }
+          - { name: Highlights, type: "[]string", json: highlights }
+          - { name: Note,       type: "*string", json: note }
+
+      # Used as a LIST: Post.Attachments → AttachmentList (jsonb array)
+      - name: Attachment
+        fields:
+          - { name: URL,   type: string,    json: url, validate: required }
+          - { name: Label, type: "*string", json: label }
+          - { name: Size,  type: int64,     json: size }
+
+    fields:
+      - { name: ID, type: int64, primary: true, auto_increment: true, json: id }
+      - { name: Title, type: string, not_null: true, index: true, json: title, validate: "required,min=5,max=200" }
+      - { name: Slug,  type: string, unique: true, not_null: true, index: true, json: slug, validate: "required,slug" }   # "slug" = custom validator tag
+      - { name: Excerpt, type: "*string", sql_type: text, json: excerpt }
+      - { name: Content, type: string, sql_type: text, not_null: true, json: content, validate: required }
+      - { name: FeaturedImage, type: "*string", json: featured_image }
+
+      # [!] AuthorID is the OWNERSHIP FK. The generator auto-detects it via the
+      #     belongs_to User relation below. If missing, ownership checks fail and
+      #     RBAC ".own" permissions grant access to ALL records.
+      - { name: AuthorID,   type: int64, not_null: true, index: true, json: author_id }
+      - { name: CategoryID, type: "*int64", index: true, json: category_id }   # pointer = nullable FK
+
+      - { name: Status, type: string, sql_type: "varchar(20)", default: draft, json: status, validate: "oneof=draft published archived" }
+      - { name: Featured,    type: bool, default: false, index: true, json: featured }
+      - { name: PublishedAt, type: "*time.Time", index: true, json: published_at }   # auto-formatted to RFC3339 string in responses
+      - { name: ViewCount,    type: int, default: 0, json: view_count }
+      - { name: LikeCount,    type: int, default: 0, json: like_count }
+      - { name: CommentCount, type: int, default: 0, json: comment_count }
+
+      # Shared enum types (SECTION 5) used as field types:
+      - { name: Visibility, type: Visibility,  json: visibility }    # default from the enum
+      - { name: Priority,   type: "*Priority", json: priority }      # pointer → NO default, nullable
+
+      # Postgres ARRAY columns
+      # - { name: Tags,   type: "[]string", index: true, json: tags }   # text[] — [!] clashes with the Tags RELATION below; use one or the other
+      - { name: Scores,  type: "[]int64",   json: scores }     # bigint[]
+      - { name: Flags,   type: "[]bool",    json: flags }      # boolean[]
+      - { name: Ratings, type: "[]float64", json: ratings }    # double precision[]
+
+      # JSONB columns
+      - { name: Config,      type: PostConfig,     json: config, merge: true }   # struct → jsonb; partial updates MERGE
+      - { name: Location,    type: "*GeoPoint",    json: location }              # nullable struct → jsonb
+      - { name: Attachments, type: "[]Attachment", json: attachments }           # list → AttachmentList
+      - { name: Extra,       type: jsonb,          json: extra }                 # json.RawMessage
+      - { name: Meta,        type: jsonmap,        json: meta,  }    # json.RawMessage
+
+      # EMBEDDED struct → real columns ship_street, ship_city, ship_zip, ship_country
+      - { name: Shipping, type: "*Address", storage: embedded, prefix: ship_ }
+
+    relations:
+      - { name: Author,   type: belongs_to, model: User,     foreign_key: AuthorID }     # [C] FK on THIS model
+      - { name: Category, type: belongs_to, model: Category, foreign_key: CategoryID }
+      - { name: Comments, type: has_many,   model: Comment,  foreign_key: PostID }       # FK on Comment
+      - name: Tags
+        type: many_to_many
+        model: Tag
+        join_table: post_tags          # [C] required for many_to_many
+        # constraint: OnDelete:CASCADE
+
+    dtos:
+      - { name: CreateDraftRequest, type: create, enabled: true, fields: [Title, Content], file_fields: {} }
+
+      - name: CreatePostRequest
+        type: create
+        enabled: true
+        fields: [Title, Content, FeaturedImage, Status]
+        file_fields:
+          FeaturedImage: file          # multipart upload
+
+      - name: CreatePostWithURLRequest
+        type: create
+        enabled: true
+        fields: [Title, Content, FeaturedImage, Status]
+        file_fields:
+          FeaturedImage: string        # plain URL, no upload
+
+      - { name: UpdateContentRequest, type: update, partial: true, enabled: true, fields: [Title, Content], file_fields: {} }
+
+      - name: UpdateFeaturedImageRequest
+        type: update
+        partial: false                 # [!] all fields required
+        enabled: true
+        fields: [FeaturedImage]
+        file_fields:
+          FeaturedImage: file
+
+      - name: PublishPostRequest
+        type: update
+        partial: true
+        enabled: true
+        fields: [Status]
+        custom_fields:
+          - { name: PublishAt, type: "*time.Time", json: publish_at, validate: omitempty }
+
+    custom_getters:
+      # Unique lookup with deep nested relations
+      - name: GetBySlug
+        fields: [slug]
+        field_types: [string]
+        unique: true
+        response:
+          fields: []
+          include_relations:
+            - name: Author
+              select_fields: [id, username, fullname, avatar]
+              limit: 1                 # limit/sort_by matter for has_many / many_to_many
+              sort_by: created_at desc
+              nested_relations:        # Author → Posts
+                - { name: Posts, select_fields: [id, name, slug], sort_by: "created_at DESC", limit: 5 }
+            - { name: Category, select_fields: [id, name, slug] }
+            - { name: Tags,     select_fields: [id, name, slug], limit: 10, sort_by: "name ASC" }
+        controller:
+          enabled: true
+          path: /api/posts/:slug
+          method: GET
+          middleware: [api_auth]
+          rbac_config:
+            - { name: super_admin, middleware: [] }
+            - { name: admin, middleware: [], permissions: [post.view] }
+            - { name: user, permissions: [post.view.own] }
+          description: Get post by slug with author, category and tags
+
+      - name: GetBySlugWithComments     # defined but NOT generated as a route
+        fields: [slug]
+        field_types: [string]
+        unique: true
+        response: { fields: [] }
+        controller:
+          enabled: false
+
+      - name: GetFewFieldPosts          # repository method only (controller disabled)
+        fields: []
+        field_types: []
+        unique: false
+        pagination: true
+        filters: [author_id, category_id, featured, search]
+        sort_by: [published_at, view_count, like_count]
+        default_sort_field: published_at
+        default_sort_order: desc
+        response:
+          fields: [title, slug]
+          limit: 3                      # max records returned
+        controller:
+          enabled: false
+
+      - name: GetPublishedPosts
+        fields: []
+        field_types: []
+        unique: false
+        pagination: true
+        filters: [author_id, category_id, featured, search]
+        sort_by: [published_at, view_count, like_count]
+        default_sort_field: published_at
+        default_sort_order: desc
+        response:
+          fields: [ID, Title, Slug, PublishedAt]
+          include_relations:
+            - { name: Author,   select_fields: [id, username, fullname, avatar], limit: 1 }
+            - { name: Category, select_fields: [id, name, color, slug] }
+        controller:
+          enabled: true
+          path: /api/posts/published
+          method: GET
+          middleware: []
+          description: Get published posts with pagination and filters
+          query_params:
+            - name: status
+              type: enum                # enum = string restricted to `values`
+              values: [draft, published, archived]    # [C for enum]
+              default: published
+            - { name: featured, type: bool }
+            - { name: created_from, type: date, format: "2006-01-02" }   # [C for date] Go layout
+            - { name: created_to,   type: date, format: "2006-01-02" }
+
+      - name: GetPostsByAuthor
+        fields: [author_id]
+        field_types: [int64]
+        unique: false
+        pagination: true
+        response:
+          fields: [id, status, category_id, view_count]
+        filters: [status, category_id]
+        sort_by: [published_at, view_count]
+        default_sort_field: published_at
+        default_sort_order: desc
+        controller:
+          enabled: true
+          path: /api/users/:author_id/posts
+          method: GET
+          middleware: []
+          description: Get posts by a specific author
+          rate_limit:
+            enabled: false
+            name: post_rate_limit
+
+      - name: GetUserPosts
+        fields: [AuthorID]              # Go field name OR snake_case both work
+        unique: false
+        pagination: true
+        response:
+          fields: [ID, Title, Slug, PublishedAt]
+          include_relations:
+            - { name: Author,   select_fields: [id, username, fullname, avatar], limit: 1 }
+            - { name: Category, select_fields: [id, name, color, slug] }
+        controller:
+          enabled: true
+          path: /api/users/:user_id/posts
+
+      - name: GetFeaturedPosts
+        fields: [Featured]
+        field_types: [bool]
+        unique: false
+        pagination: true
+        response:
+          fields: [ID, Title, Slug, PublishedAt]
+
+    controller:
+      enabled: true
+      base_path: /api/posts
+      middleware: [api_auth]
+      rate_limit:
+        enabled: false
+        name: post_rate_limit
+      tag: Posts
+      crud_settings:
+        rbac_config:
+          - { name: super_admin, middleware: [] }
+          - name: admin
+            middleware: []
+            permissions:
+              create: [post.create]
+              list: [post.list]
+              get: [post.view]
+              update: [post.edit]
+              delete: [post.delete]
+          - name: user
+            permissions:
+              create: [post.create]
+              list: [post.view.own]
+              get: [post.view.own]
+              update: [post.edit.own]
+              delete: [post.delete.own]
+
+        create:
+          enabled: true
+          middleware: [api_auth]
+          dto: CreatePostRequest
+          response:
+            fields: [ID, Title, Slug]
+            include_relations:
+              - name: Author
+                select_fields: [id, username, avatar]
+                limit: 1
+                nested_relations:
+                  - { name: Posts, select_fields: [id, title], sort_by: "created_at desc", limit: 5 }
+          custom_data:
+            - { name: categories, var: categories, repo: Category, select_fields: [id, name], args: [], marshal: true, sort_by: "name asc", limit: 10 }
+          auto_fields:
+            - name: author_id           # fill AuthorID from the logged-in user
+              source: context           # (key may be `name` or `field`)
+          validation:
+            use_validator: true
+
+        get:
+          enabled: true
+          middleware: [api_auth]
+          response:
+            fields: [ID, Title, Slug, Content, Status, PublishedAt]
+            include_relations:
+              - name: Author
+                select_fields: [id, username, fullname, avatar]
+                nested_relations:
+                  - { name: Posts, select_fields: [id, title], sort_by: "created_at desc", limit: 5 }
+              - { name: Category, select_fields: [id, name, slug] }
+          custom_data: []
+
+        list:
+          enabled: true
+          pagination: true
+          custom_data:
+            - { name: categories, var: categories, repo: Category, select_fields: [id, name, color, slug], args: [], marshal: true }
+          query_params:
+            - name: status
+              type: enum
+              values: [draft, published, archived]
+              default: published
+          response:
+            fields: [ID, Title, Slug, Status, Featured, ViewCount]
+            limit: 10
+            include_relations:
+              - { name: Author, select_fields: [id, username, avatar] }
+
+        update:
+          enabled: true
+          dto: UpdateContentRequest
+          rate_limit:
+            enabled: false
+            name: post_rate_limit
+          response:
+            fields: [ID, Title, Slug, Status, UpdatedAt]
+          validation:
+            use_validator: true
+
+        delete:
+          enabled: true
+          hard_delete: false
+          custom_data: []
+
+        batch_delete:
+          enabled: false
+
+    # WEB DASHBOARD — only RENDERS pages (auth → rbac → load context → render).
+    # Writes go through `controller:` above; pages get `apiBase` and call it from JS.
+    # Pages are derived from the controller:
+    #   create page ← controller.create     edit page ← controller.update
+    #   list page   ← controller.list       show page ← controller.get
+    # RBAC comes from controller.crud_settings.rbac_config (nothing to repeat).
+    web_dashboard:
+      enabled: true                    # [C] the only required line
+      # base_path: /dashboard/posts    # [O] [D: /dashboard/<model>s]
+      # middleware: [web_auth]         # [O] [D: [web_auth]]
+      # pages: { show: false }         # [O] turn pages off: create | edit | list | show
+      # context:                       # [O] extra data the pages need
+      #   need_user: true              #     loginUser on every page [D: true]
+      #   custom_data:                 #     one extra repo fetch per entry;
+      #     - { name: Categories, repo: Category, var: categories, select_fields: [id, name], only: [create, edit] }
+      #   NOTE: custom_data is an UNFILTERED Get/List of that repo (dropdown options,
+      #   lookups). For "rows belonging to this record" use a custom getter / the API.
+      #   Extras: `method:` / `args:` override the repo call; `marshal: true` hands the
+      #   page a JSON string; `only:` picks pages.
+
+    batch_operations:
+      - { name: BulkUpdateStatus, update_fields: [status, updated_at] }
+      - { name: BulkFeature,      update_fields: [featured, updated_at] }
+
+  # ==========================================================================
+  #  MODEL: Category  (minimal — most keys optional; no controller = none generated
+  #                    here, but custom_data in other models can still read it)
+  # ==========================================================================
+  - name: Category
+    table_name: categories
+    soft_delete: true
+    timestamps: true
+    pagination: true
+    filters: [id, parent_id, is_active]     # [!] parent_id has no field below — add one or remove it
+    sort_by: [name, order]
+    fields:
+      - { name: ID,   type: int64, primary: true, auto_increment: true, json: id }
+      - { name: Name, type: string, unique: true, not_null: true, json: name, validate: "required,min=2,max=100" }
+      - { name: Slug, type: string, unique: true, not_null: true, json: slug }
+      - { name: Color, type: string, default: '#6366f1', json: color }
+      - { name: Order, type: int, default: 0, json: order }
+      - { name: IsActive,  type: bool, default: true, json: is_active }
+      - { name: PostCount, type: int, default: 0, json: post_count }
+      # - { name: ParentID, type: "*int64", index: true, json: parent_id }   # needed by the filter above
+
+  # ==========================================================================
+  #  MODEL: Tag  (minimal — only a many_to_many back to Post;
+  #               NO controller = model + repository only)
+  # ==========================================================================
+  - name: Tag
+    table_name: tags
+    timestamps: true
+    fields:
+      - { name: ID,   type: int64, primary: true, auto_increment: true, json: id }
+      - { name: Name, type: string, unique: true, not_null: true, json: name }
+      - { name: Slug, type: string, unique: true, not_null: true, json: slug }
+    relations:
+      - { name: Posts, type: many_to_many, model: Post, join_table: post_tags }
+
+  # ==========================================================================
+  #  MODEL: Comment  (self-referential: Comment → Parent → Replies; status enum;
+  #                   compact flow-style controller)
+  # ==========================================================================
+  - name: Comment
+    table_name: comments
+    soft_delete: true
+    timestamps: true
+    pagination: true
+    filters: [post_id, user_id, status, parent_id]
+    sort_by: [created_at, like_count]
+    fields:
+      - { name: ID,       type: int64, primary: true, auto_increment: true, json: id }
+      - { name: PostID,   type: int64, not_null: true, index: true, json: post_id }
+      - { name: UserID,   type: int64, not_null: true, index: true, json: user_id }
+      - { name: ParentID, type: "*int64", index: true, json: parent_id }
+      - { name: Content,  type: string, sql_type: text, not_null: true, json: content, validate: "required,min=1" }
+      - { name: Status,   type: string, sql_type: "varchar(20)", default: pending, json: status, validate: "oneof=pending approved rejected spam" }
+      - { name: LikeCount, type: int, default: 0, json: like_count }
+      - { name: MentionIDs, type: "[]int64", json: mention_ids }    # → pq.Int64Array (see checklist below)
+    relations:
+      - { name: Post,    type: belongs_to, model: Post,    foreign_key: PostID }
+      - { name: User,    type: belongs_to, model: User,    foreign_key: UserID }
+      - { name: Parent,  type: belongs_to, model: Comment, foreign_key: ParentID }
+      - { name: Replies, type: has_many,   model: Comment, foreign_key: ParentID }
+    controller:
+      enabled: true
+      base_path: /api/comments
+      middleware: [api_auth]
+      crud_settings:
+        rbac_config:
+          - { name: super_admin }
+          - name: admin
+            permissions: { get: [comment.view], list: [comment.list], delete: [comment.delete] }
+          - name: user
+            permissions: { get: [comment.view.own], list: [comment.list.own], delete: [comment.delete.own] }
+        get:    { enabled: true, response: { fields: [ID, Content, PostID, UserID] } }
+        list:   { enabled: true, pagination: true, response: { fields: [ID, Content] } }
+        delete: { enabled: true }
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SECTION 7 — IMAP  (incoming mail fetcher + REST + web dashboard)
+# ═══════════════════════════════════════════════════════════════════════════════
+#  PREREQUISITES (warnings are printed if missing; generation continues)
+#   1. authentication.enabled MUST be true  (emails are bound to users via user_id)
+#   2. project.user_model_name MUST match a model in `models:`
+#   3. rbac.enabled MUST be true when imap.controller or imap.web_dashboard are on
+#   4. Middleware MUST be provided at the controller / web_dashboard level,
+#      otherwise routes are unprotected
+#   5. That middleware MUST resolve user_id (always) and role (when rbac is on)
+#   Outgoing mail uses the `email:` block (SECTION 1).
+# ═══════════════════════════════════════════════════════════════════════════════
+imap:
+  enabled: true                      # [C] master switch
+
+  # Server connection — env-var NAMES read by viper:
+  host_env: "IMAP_HOST"              # e.g. imap.gmail.com
+  port_env: "IMAP_PORT"              # e.g. 993
+  user_env: "IMAP_EMAIL"             # login username
+  password_env: "IMAP_PASSWORD"      # login password (app password)
+
+  # Behaviour toggles
+  use_ssl: true                      # true = DialTLS; false = plain + STARTTLS
+  mailbox: "INBOX"                   # folder polled for inbound mail
+  fetch_interval: "5m"               # Go duration ("5m", "1h")
+  mark_as_read: true                 # mark fetched messages as read on the server
+  max_emails_per_fetch: 50           # fetch only the N most recent messages
+  fetch_sent: true                   # also fetch "Sent" for outbound tracking
+                                     # (needed for the dashboard "sent" page)
+
+  # ── CONTROLLER — REST API → /api/emails/... ───────────────────────────────
+  controller:
+    enabled: true
+    # auto_generate_all: false  ← default → you must list every endpoint you want
+    #                    true   → ALL endpoints auto-enabled (individual ones may
+    #                             still be overridden). Needs middleware below.
+    auto_generate_all: true
+    # [C] middleware — must provide user_id (+ role if rbac on).
+    #     Common values: [api_auth] · [jwt] · [combined_auth]
+    middleware: [api_auth]
+    base_path: "/api/emails"         # swagger route prefix
+
+    # Endpoints (only needed when auto_generate_all: false; when true they
+    # default to {enabled: true} and may be omitted). Each accepts
+    # {enabled, middleware[]} (per-endpoint override).
+    GetEmailsList:  { enabled: true, middleware: [] }
+    GetEmailDetail: { enabled: true }
+    SendEmail:      { enabled: true }
+    MarkEmailRead:  { enabled: true }
+    RefreshEmails:  { enabled: true }
+
+  # ── WEB DASHBOARD — replaces the old web_handler. Only renders pages;
+  #    data goes through the API controller above. ───────────────────────────
+  web_dashboard:
+    enabled: true                    # [C] the only required line
+    # base_path: /emails
+    # middleware: [web_auth]         # [O] [D: [web_auth]]
+    # pages: { sent: false }         # [O] pages: inbox | sent (sent needs imap.fetch_sent: true)
+    # context:                       # [O] extra data the pages need
+    #   need_user: true              #     loginUser on every page [D: true]
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SECTION 8 — STORAGE  (file-upload backend)
+# ═══════════════════════════════════════════════════════════════════════════════
+#  [?] Needed when any register_field / DTO file field uploads files.
+#  Only ONE provider needs credentials at runtime — the provider is chosen by
+#  the env var named in provider_env. Keep the blocks you use, delete the rest.
+storage:
+  enabled: true                      # [C]
+  provider_env: STORAGE_PROVIDER     # env var; its value is "supabase" | "s3" | "local"
+
+  # ── Supabase ──────────────────────────────────────────────────────────────
+  supabase:
+    url_env: STORAGE_SUPABASE_URL
+    token_env: STORAGE_SUPABASE_TOKEN
+    bucket_name_env: STORAGE_SUPABASE_BUCKET_NAME
+
+  # ── AWS S3 / S3-compatible (MinIO, R2, Spaces) ────────────────────────────  [X]
+  # s3:
+  #   endpoint_env: STORAGE_S3_ENDPOINT            # leave the env value blank for AWS
+  #   region_env: STORAGE_S3_REGION
+  #   bucket_env: STORAGE_S3_BUCKET
+  #   access_key_id_env: STORAGE_S3_ACCESS_KEY_ID
+  #   secret_access_key_env: STORAGE_S3_SECRET_ACCESS_KEY
+  #   use_ssl_env: STORAGE_S3_USE_SSL
+
+  # ── Local filesystem ──────────────────────────────────────────────────────  [X]
+  # local:
+  #   upload_path_env: STORAGE_LOCAL_UPLOAD_PATH   # e.g. ./uploads
+  #   base_url_env: STORAGE_LOCAL_BASE_URL         # e.g. http://localhost:3000/uploads
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SECTION 9 — CHAT  (REST chat; realtime delivery lives in SECTION 12)
+# ═══════════════════════════════════════════════════════════════════════════════
+#  DEPENDENCIES (chat will NOT generate if these fail)
+#   1. authentication.enabled MUST be true
+#   2. project.user_model_name MUST match a model in `models:`
+#   3. If auto_generate_routes is true, controller.middleware MUST be non-empty
+#  chat.enabled alone = REST API only. chat.realtime_enabled is the SEPARATE flag
+#  for websocket chat. support mode requires rbac.enabled AND realtime_enabled.
+chat:
+  enabled: true                      # [C] false = every chat template skipped silently
+
+  # Conversation types
+  modes:
+    support: true                    # [O] [D: false] Admin↔User tickets (receiver_id NULL)
+                                     #     needs rbac.enabled + realtime_enabled (else warning, skipped)
+    user_to_user: true               # [O] [D: true]  direct messaging between two users
+
+  # Informational gate — the generator only uses it to WARN if true while
+  # websocket.enabled is false. Hubs/handlers come from SECTION 12.
+  realtime_enabled: true
+
+  # ── DATA MODELS — only for EXTRA fields/relations ─────────────────────────
+  #  Core fields (id, user_id, receiver_id, content …) are injected automatically.
+  #  Per model:  enabled [D: true] · timestamps [D: true] · soft_delete [D: true]
+  #              · fields[] · relations[] · indexes[] (conversation only)
+  #  Field keys:  name [C] · type [C] · primary_key · auto_increment · required
+  #               (not null) · index · unique · gorm_type ("varchar(20)") ·
+  #               default · json_tag
+  #  Relation keys: name [C] · model [C] · foreign_key [C] (on THIS model) ·
+  #               preload [D: false] · has_many [D: false] (true = slice)
+  models:
+    conversation:
+      enabled: true
+      timestamps: true
+      soft_delete: true
+      # [X] custom field:
+      # fields:
+      #   - { name: ticket_number, type: string, gorm_type: "varchar(50)", unique: true, json_tag: ticket_number }
+      # [X] custom relation:
+      # relations:
+      #   - { name: AssignedAdmin, model: User, foreign_key: AssignedAdminID, preload: true, has_many: false }
+      indexes: []
+      # [X] - { name: idx_user_status, fields: [user_id, status], unique: false }
+    message:
+      enabled: true
+      timestamps: true
+      soft_delete: true
+      # [X] fields:
+      #   - { name: edited_at, type: "*time.Time", json_tag: edited_at }
+
+  # ── CHAT-LEVEL RBAC (permissions per role) ────────────────────────────────  [X]
+  #  Operation keys: send_message · list_conversations · list_messages ·
+  #  get_conversation · mark_as_read · close_conversation
+  #  [!] get_conversation / close_conversation appear here but NOT in the
+  #      controller endpoint list below — only the 4 listed endpoints are routes.
+  #  Suffix rules: ".own" = only own records; none = see all. [] = no permission.
+  # rbac_config:
+  #   - name: super_admin
+  #     middleware: []
+  #   - name: admin
+  #     middleware: []
+  #     permissions:
+  #       send_message: [chat.own]
+  #       list_conversations: [chat.listcon]
+  #       list_messages: [chat.list]
+  #       get_conversation: [chat.view]
+  #       mark_as_read: [chat.edit]
+  #       close_conversation: [chat.delete]
+  #   - name: user
+  #     middleware: []
+  #     permissions:
+  #       send_message: [chat.own]
+  #       list_conversations: [chat.listcon.own]
+  #       list_messages: [chat.list.own]
+  #       get_conversation: [chat.view.own]
+  #       mark_as_read: [chat.edit.own]
+  #       close_conversation: [chat.delete.own]
+
+  # ── REPOSITORY (safe defaults injected; override only if needed) ──────────
+  repository:
+    # search_fields:                 # [O] searchable fields per model
+    #   conversation: [status, conv_type, last_message]
+    #   message: [content]
+    # default_sort:                  # [O] default ORDER BY per model
+    #   conversation: { field: updated_at, order: desc }
+    #   message: { field: created_at, order: asc }
+    # pagination:                    # [O]
+    #   default_limit: 20
+    #   max_limit: 100
+    custom_methods: []               # [O] extra interface-method stubs
+    # [X] - { name: FindActiveConversations, description: "Find all active conversations for a user" }
+    # [X] - { name: FindUnreadMessages,      description: "Find unread messages for a user" }
+
+  # ── API CONTROLLER (REST) → internal/api/handlers/chat.go ─────────────────
+  #  Endpoints (all default enabled when auto_generate_routes: true):
+  #    list_conversations  GET  /conversations
+  #    list_messages       GET  /conversations/{id}/messages
+  #    send_message        POST /conversations/{id}/messages
+  #    mark_as_read        POST /conversations/{id}/read
+  #  [!] auto_generate_routes: true REQUIRES non-empty middleware HERE, or the
+  #      generator ERRORS and disables the controller.
+  controller:
+    enabled: true                    # [D: true]
+    base_path: /api/v1/chat          # [D: /api/v1/chat]
+    middleware:
+      - api_auth                     # applied to ALL endpoints
+    auto_generate_routes: false      # [D: false] true = all 4 endpoints auto-on, inherit middleware
+    # Only used when auto_generate_routes is FALSE (ignored when true):
+    endpoints:
+      list_conversations: { enabled: true, middleware: [] }   # middleware [] = inherit
+      list_messages:      { enabled: true, middleware: [] }
+      send_message:       { enabled: true, middleware: [] }
+      mark_as_read:       { enabled: true, middleware: [] }
+    # Validation overrides (safe defaults injected automatically)
+    validation:
+      message:
+        content: { required: true, min_length: 1, max_length: 5000 }
+      conversation:
+        receiver_id: { required_if: conv_type=chat }
+
+  # ── WEB DASHBOARD — single page "index" ───────────────────────────────────
+  web_dashboard:
+    enabled: true                    # [C] the only required line
+    # base_path: /chat
+    # middleware: [web_auth]         # [O] [D: [web_auth]]
+    # pages: { index: true }
+    # context:
+    #   need_user: true              # loginUser on every page [D: true]
+    #   custom_data:                 # one extra repo fetch per entry (UNFILTERED GetAll)
+    #     - { name: Categories, repo: Category, var: categories, select_fields: [id, name] }
+    #   # override with `method:` / `args:`; `marshal: true` = JSON string for the page
+
+  # [X] MINIMAL CHAT (everything else is auto-injected):
+  #   chat:
+  #     enabled: true
+  #     modes: { support: true, user_to_user: true }
+  #     controller: { enabled: true, auto_generate_routes: true, middleware: [api_auth] }
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SECTION 10 — FCM  (Firebase Cloud Messaging push)
+# ═══════════════════════════════════════════════════════════════════════════════
+#  PREREQUISITES
+#   1. Auth middleware (api_auth or web_auth) MUST be wired — handlers read
+#      c.Locals("user_id"); without it they return 401.
+#   2. rbac.enabled MUST be true to use the admin endpoints SendFCM,
+#      GetUsersWithTokens and the notification page. rbac off + those on →
+#      generator ERROR.
+#   3. The FCMToken field is AUTO-INJECTED into the User model.
+#   4. credentials_path_env and project_id_env are COMPULSORY when enabled.
+fcm:
+  enabled: true                      # [C] false = ZERO FCM files generated
+  credentials_path_env: FCM_CREDENTIALS_PATH   # [C] env var → Firebase service-account JSON path
+  project_id_env: FCM_PROJECT_ID               # [C] env var → Firebase project ID
+  save_to_database: false            # [O] true = every FCM send also calls
+                                     #     notifpkg.GlobalNotify() → DB row persisted
+  admin_topic_env: admin_default_topic   # [O] fallback topic when SubscribeToTopic gets none
+
+  web_dashboard:
+    enabled: true                    # [C] the only required line
+    # base_path: /notifications      # [O]
+    # middleware: [web_auth]         # [O] [D: [web_auth]]
+    # pages: { notifications: true } # [O] the single page
+    # context: { need_user: true }   # [O] loginUser on the page [D: true]
+
+  # CONTROLLER → internal/api/handlers/fcm.go + pkg/dto/fcm_dto.go
+  controller:
+    enabled: true                    # false = skip controller files
+    auto_generate_all: true         # true = ALL endpoints on (ignores individual flags;
+                                     #        REQUIRES non-empty middleware below)
+    middleware: []                   # [!] must be non-empty if auto_generate_all: true
+    base_path: /api                  # [O] URL prefix
+    # Endpoints (each: {enabled, middleware[]}; [] = inherit controller.middleware):
+    SendFCM:                         # POST /send-fcm — push to single/multiple/topic. RBAC REQUIRED.
+      enabled: true
+      middleware: []
+    SubscribeToTopic:                # POST /subscribe-to-topic — no RBAC needed.
+      enabled: true
+      middleware: []
+    # GetUsersWithTokens:            # [X] GET /fcm-users — users that have FCM tokens. RBAC REQUIRED.
+    #   enabled: true
+    #   middleware: []
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SECTION 11 — NOTIFICATIONS  (in-app notification system)
+# ═══════════════════════════════════════════════════════════════════════════════
+#  PREREQUISITES
+#   1. project.user_model_name MUST exist in `models:` (fatal otherwise).
+#   2. Auth middleware MUST be wired (handlers read c.Locals("user_id")).
+#   3. websocket.enabled MUST be true if notifications.websocket.enabled = true.
+#   4. fcm.enabled MUST be true if notifications.push.enabled = true.
+#   5. Base model fields are AUTO-INJECTED — you only add EXTRA fields.
+notifications:
+  enabled: true                      # [C] false = ZERO notification files
+
+  # MODEL → internal/domain/notification.go
+  model:
+    timestamps: true                 # [O] adds CreatedAt + UpdatedAt
+    soft_delete: true                # [O] adds DeletedAt
+    # AUTO-INJECTED (do NOT add): id int64 pk · user_id int64 not null;index ·
+    #   title string · message string · type string · is_read bool default false
+    #   (a same-named field of yours OVERRIDES the injected one)
+    # EXTRA fields — keys: name · type · gorm_type · default · index ·
+    #   description · validation.enum[]
+    fields:
+      - name: priority
+        type: string
+        gorm_type: varchar(10)
+        default: normal
+        validation:
+          enum: [low, normal, high, urgent]
+      - { name: reference_id,   type: '*int64',   index: true,       description: "ID of related entity (order, conversation, etc)" }
+      - { name: reference_type, type: '*string', gorm_type: varchar(50),  description: "Type of related entity" }
+      - { name: action_url,     type: '*string', gorm_type: varchar(500), description: "URL to navigate on click" }
+      - { name: metadata,       type: '*jsonb', gorm_type: jsonb,         description: "Additional custom data" }
+    relations:
+      - { name: User, model: User, foreign_key: UserID, preload: false }
+
+  # REPOSITORY → custom methods injected into notification_repo.go
+  repository:
+    custom_methods:
+      - { name: MarkAllAsRead,          description: "Mark all notifications as read for user" }
+      - { name: DeleteOldNotifications, description: "Delete notifications older than X days" }
+    pagination:                      # [O] falls back to 20 / 100 if omitted
+      default_limit: 20
+      max_limit: 100
+
+  # CONTROLLER
+  #   list             GET    /list          paginated list
+  #   mark_as_read     POST   /{id}/read     mark one read
+  #   mark_all_as_read POST   /read-all      mark ALL read
+  #   bulk_mark_read   POST   /bulk-read     mark a slice of IDs read
+  #   unread_count     GET    /unread-count  unread count
+  #   delete           DELETE /{id}          soft-delete one
+  #   delete_all       DELETE /bulk-delete   soft-delete a slice of IDs
+  #  auto_generate_all true → every endpoint on · false → only enabled:true ones
+  #  (an omitted endpoint = disabled)
+  controller:
+    enabled: true
+    auto_generate_all: false
+    base_path: /api/v1/notifications
+    middleware:                      # [!] non-empty REQUIRED if auto_generate_all: true
+      - api_auth                     # (your source examples wrote `auth`; use a name that
+                                     #  is built in or declared in middleware.definitions)
+    endpoints:
+      list:             { enabled: true }
+      mark_as_read:     { enabled: true }
+      mark_all_as_read: { enabled: true }
+      bulk_mark_read:   { enabled: true }
+      unread_count:     { enabled: true }
+      delete:           { enabled: true }
+      delete_all:       { enabled: true }
+
+  # WEBSOCKET delivery — [!] requires websocket.enabled: true (fatal otherwise)
+  websocket:
+    enabled: true
+
+  # PUSH — FCM alongside DB creation — [!] requires fcm.enabled: true (fatal otherwise)
+  push:
+    enabled: false
+    # triggers:                      # [X] when to push
+    #   - event: notification_created
+    #     condition: user_offline    # always | user_offline | custom
+    #     custom_condition_function: ""
+    #   - event: message_sent
+    #     condition: user_offline
+    #     custom_condition_function: ""
+
+  # TRIGGERS — event-driven auto-creation of notifications  [X]
+  #  Chat events (message_sent, message_received) need chat.enabled: true (else warning).
+  #  notification keys: type · title_template · message_template ·
+  #  reference_type · reference_id_field.  Template vars: {sender_name}
+  #  {message_content} {order_id} …   condition e.g. receiver_offline.
+  # triggers:
+  #   - event: message_sent
+  #     condition: receiver_offline
+  #     notification:
+  #       type: chat
+  #       title_template: "New message from {sender_name}"
+  #       message_template: "{message_content}"
+  #       reference_type: conversation
+  #       reference_id_field: conversation_id
+  #   - event: order_init
+  #     enabled: true
+  #     notification:
+  #       type: order
+  #       title_template: "New order #{order_id}"
+  #       message_template: "Your order has been created"
+  #   - event: order_created
+  #     condition: receiver_offline
+  #     notification:
+  #       type: order
+  #       title_template: "New order from {sender_name}"
+  #       message_template: "{message_content}"
+  #       reference_type: order
+  #       reference_id_field: order_id
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SECTION 12 — WEBSOCKET
+# ═══════════════════════════════════════════════════════════════════════════════
+#  DEPENDENCIES
+#   1. authentication.enabled MUST be true
+#   2. project.user_model_name MUST match a model
+#   3. auto_generate_routes true → middleware declared at handler level
+#  CAPABILITY FLAGS (computed by the generator):
+#     rbac_on      = rbac.enabled
+#     chat_on      = chat.enabled AND chat.realtime_enabled
+#     support_on   = chat_on AND rbac_on AND chat.modes.support
+#     presence_on  = websocket.presence.enabled
+#     notify_ws_on = notifications.enabled AND notifications.websocket.enabled
+#  Roles & pools come from the global `rbac.roles` (SECTION 4):
+#     rbac on  → one pool per role; role read from c.Locals("role"), falls back to
+#                rbac.default_role. Every role other than default_role = "staff".
+#     rbac off → ONE pool only: role user. c.Locals("role") ignored.
+#  Adding a role to rbac.roles auto-creates its pool — no websocket changes needed.
+websocket:
+  enabled: true                      # [C] false = ZERO websocket files
+
+  # handler_type [C]:
+  #   unified   → one hub, one endpoint pair (/ws/api + /ws/web); roles multiplex on
+  #               the same connection. Simpler, fewer files.
+  #   dedicated → separate hub + route per feature (chat, events, user, support), each
+  #               with its own middleware/path. More control, better for large apps.
+  handler_type: unified
+
+  # ── UNIFIED MODE (only when handler_type: unified) ────────────────────────
+  unified:
+    api_route:                       # mobile apps, SPAs
+      enabled: true                  # [D: true]
+      path: /ws/api                  # [D: /ws/api]
+      middleware: [api_auth]         # [D: [api_auth]]
+    web_route:                       # browsers
+      enabled: true
+      path: /ws/web
+      middleware: [web_auth]         # [D: [web_auth]]
+
+  # ── DEDICATED MODE (only when handler_type: dedicated; ignored otherwise) ─
+  #  A route group is generated if EITHER api_routes.<key> OR web_routes.<key> is on.
+  #  key      requires     files
+  #  chat     chat_on      chat/hub.go, chat/handlers.go
+  #  support  support_on   support/hub.go, support/handlers.go
+  #  events   (none)       events/hub.go, events/handlers.go
+  #  user     (none)       user/handlers.go
+  dedicated:
+    api_routes:
+      chat:    { enabled: true, path: /ws/api/chat,    middleware: [api_auth] }
+      events:  { enabled: true, path: /ws/api/events,  middleware: [api_auth] }
+      user:    { enabled: true, path: /ws/api/user,    middleware: [api_auth] }
+      support: { enabled: true, path: /ws/api/support, middleware: [api_auth] }
+    web_routes:
+      chat:    { enabled: true, path: /ws/web/chat,    middleware: [web_auth] }
+      events:  { enabled: true, path: /ws/web/events,  middleware: [web_auth] }
+      user:    { enabled: true, path: /ws/web/user,    middleware: [web_auth] }
+      support: { enabled: true, path: /ws/web/support, middleware: [web_auth] }
+
+  # ── CONNECTION TUNING [O] — omit for defaults ─────────────────────────────
+  connection:
+    read_buffer_size: 1024           # [D: 1024] TCP read buffer
+    write_buffer_size: 1024          # [D: 1024]
+    handshake_timeout: 10            # [D: 10] seconds
+    read_deadline: 60                # [D: 60] seconds
+    write_deadline: 10               # [D: 10] seconds
+    pong_wait: 60                    # [D: 60] seconds
+    ping_period: 54                  # [D: 54] [!] MUST be < pong_wait
+    max_message_size: 512            # [D: 512] bytes
+
+  # ── PRESENCE — online/offline tracking ────────────────────────────────────
+  #  When enabled: broadcastStatus channel is auto-injected, BroadcastStatus(userID,
+  #  isOnline) is wired and IsUserOnline(userID) is exposed. No other prerequisites.
+  presence:
+    enabled: true                    # [D: false]
+    broadcast_on_connect: true       # [D: true]
+    broadcast_on_disconnect: true    # [D: true]
+    visibility: all                  # [D: all] who sees presence
+    custom_visibility_function: CheckPresenceVisibility   # [O] Go func name
+    events:
+      - name: user_online
+        broadcast_to: [admins, moderators]   # "admins" = ALL non-default (staff) roles;
+        persist: false                       #  or list specific role names
+      - name: user_offline
+        broadcast_to: [admins]
+        persist: false
+
+  # ── HUB — pools & channels ────────────────────────────────────────────────
+  #  POOLS
+  #   rbac on  + `pools` omitted → auto: one per role, name = role + "s",
+  #                                key_by user_id, auto_register true
+  #   rbac off + `pools` omitted → one pool {users, role: user}
+  #   `pools` defined            → yours are used; role must be an rbac role,
+  #                                "room" or "custom" (without rbac only user/room/custom)
+  #   fields: name [C, cosmetic] · role [C] · enabled [D: true] ·
+  #           key_by [D: user_id] user_id|connection|room_id ·
+  #           auto_register [D: true] · description
+  #  CHANNELS — NOT auto-generated unless `channels` is omitted entirely.
+  #   fields: name [C] · audience [C] (a role name, or reserved: status | notify |
+  #           general | room | custom) · enabled [D: true] · buffer_size [D: 100] ·
+  #           drop_on_full [D: true; false = block — dangerous]
+  #   reserved audiences: status (needs presence.enabled) · notify (needs
+  #   notifications.websocket.enabled) · general · room (needs rooms.enabled) · custom
+  #   status/notify without their prerequisite → channel DROPPED (no error).
+  hub:
+    pools:
+      - { name: admins,     role: admin,     enabled: true, key_by: user_id, auto_register: true, description: "Admin connections for support chat" }
+      - { name: users,      role: user,      enabled: true, key_by: user_id, auto_register: true, description: "Regular user connections" }   # must equal rbac.default_role
+      - { name: moderators, role: moderator, enabled: true, key_by: user_id, auto_register: true, description: "Moderator connections" }
+      - { name: game_rooms, role: room,      enabled: false, key_by: room_id, auto_register: false, description: "Game room connections" }   # [X] reserved keyword, not an rbac role
+
+    channels:
+      - { name: broadcastAdmin,     audience: admin,     enabled: true, buffer_size: 100, drop_on_full: true }
+      - { name: broadcastModerator, audience: moderator, enabled: true, buffer_size: 100, drop_on_full: true }
+      - { name: broadcastUser,      audience: user,      enabled: true, buffer_size: 100, drop_on_full: true }
+      - { name: broadcastStatus,    audience: status,    enabled: true, buffer_size: 50,  drop_on_full: false }   # presence (blocks when full — use carefully)
+      - { name: broadcastNotify,    audience: notify,    enabled: true, buffer_size: 200, drop_on_full: true }    # notifications
+
+  # ── EVENTS — custom websocket events ──────────────────────────────────────
+  #  fields: name [C] · enabled [D: true] · handler_type [C] chat_message|custom|generic
+  #   custom_handler [C if custom] · broadcast_to [D: []] · persist [D: false] ·
+  #   requires_auth [D: true] · rate_limit {enabled, max_per_minute [C if enabled]} ·
+  #   throttle {enabled, delay_ms [C if enabled]} ·
+  #   custom_broadcast_function [C if broadcast_to has "custom"]
+  #  handler_type:  chat_message → full chat logic (validate, persist, broadcast)
+  #                 custom → your function (stub generated)
+  #                 generic → log + broadcast, no persistence
+  #  broadcast_to:  conversation (other participant) · user (msg["target_id"]) ·
+  #                 admins (ALL staff roles, not just "admin") · all · room
+  #                 (msg["room_id"], needs room pool) · custom
+  events:
+    - name: message_sent
+      enabled: true
+      handler_type: chat_message
+      broadcast_to: [conversation]
+      persist: true
+      requires_auth: true
+      rate_limit: { enabled: false, max_per_minute: 60 }
+      throttle:   { enabled: false, delay_ms: 100 }
+
+    - name: game_move                # [X]
+      enabled: true
+      handler_type: custom
+      custom_handler: handleGameMove
+      broadcast_to: [room]
+      persist: false
+      requires_auth: true
+      rate_limit: { enabled: true, max_per_minute: 120 }
+
+    - name: metric_update            # [X]
+      enabled: true
+      handler_type: custom
+      custom_handler: handleMetricUpdate
+      broadcast_to: [all]
+      persist: false
+      requires_auth: true
+
+    - name: location_update          # [X]
+      enabled: true
+      handler_type: custom
+      custom_handler: handleLocationUpdate
+      broadcast_to: [custom]
+      custom_broadcast_function: BroadcastToNearby   # [C] for the custom target
+      persist: false
+      requires_auth: true
+      throttle: { enabled: true, delay_ms: 500 }
+
+    - name: system_alert             # [X]
+      enabled: true
+      handler_type: generic
+      broadcast_to: [admins]
+      persist: false
+      requires_auth: true
+
+  # ── ROOMS — room-based broadcasting ───────────────────────────────────────
+  #  Needs at least one pool with key_by: room_id (enable `game_rooms` above).
+  rooms:
+    enabled: false                   # [C] [D: false]
+    auto_join:
+      enabled: false                 # auto-join on connect
+      pattern: "user_{user_id}"      # {user_id} substituted at runtime
+    custom_rooms:
+      - { name: lobby, auto_join: true }          # everyone joins on connect
+      - { name: "game_{game_id}", auto_join: false }   # joined manually
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SECTION 13 — QUICK REFERENCE
+# ═══════════════════════════════════════════════════════════════════════════════
+#  HARD ERRORS (generation stops)
+#    • user_model_name matches no model
+#    • web_auth / social web enabled but session.enabled false
+#    • email_verification / forgot_password on but email.enabled false
+#    • rbac / imap / chat / websocket on but authentication.enabled false
+#    • notifications.websocket on but websocket off · notifications.push on but fcm off
+#    • FCM admin endpoints enabled with rbac off
+#    • websocket.handler_type not unified|dedicated
+#    • pool role / channel audience not a valid role or reserved keyword
+#    • handler_type: custom without custom_handler
+#    • non-user pool when rbac.enabled: false
+#    • DTO fields / include_relations names that don't exist on the model
+#
+#  WARNINGS (generation continues)
+#    • middleware without user_id/role → ownership disabled
+#    • support chat without rbac or realtime → support routes skipped
+#    • rate_limit.enabled without max_per_minute
+#    • unknown response.fields / select_fields → silently dropped
+#    • controller.dto not found → first DTO of the same type used instead
+#
+#  SILENTLY DROPPED (no message)
+#    • notify channel without notifications.websocket · status channel without presence
+#    • undeclared middleware names (treated as no auth context)
+#
+#  COMMON PITFALLS
+#    • Duplicate YAML keys (e.g. two `claims:` in one block) — the second silently wins.
+#    • Two `Role` fields on the User model — define it once (enum OR string).
+#    • Auto-generate flags have different names per module:
+#        rbac.controller / chat.controller → auto_generate_routes
+#        imap.controller / fcm.controller / notifications.controller → auto_generate_all
+#    • Env-var keys (*_env) hold the NAME of an env var, never the secret itself.
+#    • Keep rbac.roles, the User Role enum, and websocket pools in sync.
+#    • Set cookie_secure: true and restrict CORS origins before production.
+# ═══════════════════════════════════════════════════════════════════════════════
+
+queue:
+  enabled: true
+  driver: redis             # redis = reuse cache instance, sqs = aws
+  workers: 10               # concurrent goroutines processing jobs
+  retry_attempts: 3         # failed jobs retry N times
+  retry_delay: 10s          # wait between retries
+
+  jobs:                     # define your background jobs here
+    - name: SendEmail
+      handler: workers.SendEmailHandler
+    - name: ProcessImage
+      handler: workers.ProcessImageHandler
+    - name: CleanupOldData
+      handler: workers.CleanupHandler
+      schedule: "0 2 * * *"   # cron: daily at 2 AM
+
+# ═══════════════════════════════════════════════════════════════════════
+# WEBHOOKS — Let external systems subscribe to your events.
+# Why: Zapier, Stripe, Slack integrations. Push instead of poll.
+# ═══════════════════════════════════════════════════════════════════════
+webhooks:
+  enabled: true
+  retry_attempts: 5
+  timeout: 10s
+  events:
+    - user.created
+    - order.completed
+    - payment.received
+  delivery:
+    storage: database         # persist webhook delivery attempts
+
+# ═══════════════════════════════════════════════════════════════════════
+# SERVER-SENT EVENTS (SSE) — One-way server push over HTTP.
+# Why: Live notifications, progress bars, activity feeds.
+#        Cheaper than WebSocket for one-way streams.
+# ═══════════════════════════════════════════════════════════════════════
+sse:
+  enabled: true
+  endpoint: /api/events/stream
+  events:
+    - notification
+    - activity
+    - progress
+    # https://docs.gofiber.io/middleware/sse/
+
+# ═══════════════════════════════════════════════════════════════════════
+# CRON — Dynamic scheduled jobs (robfig/cron v3 + DB-backed store).
+# Why: scheduled cleanup, daily reports, IMAP fetch every 5 minutes.
+#   - dynamic: false (default) -> jobs defined here are hardcoded; pause/resume
+#              applies in-memory only (lost on restart).
+#   - dynamic: true           -> jobs live in the cron_jobs table; can be
+#              added / paused / resumed / stopped from the frontend at runtime.
+# ═══════════════════════════════════════════════════════════════════════
+cron:
+  enabled: true
+  dynamic: true              # frontend can add / pause / stop / remove jobs at runtime
+  timezone: UTC
+  # Builtin jobs auto-register when their module is enabled (imap.email_fetch
+  # below is auto-on when imap.enabled + imap.fetch_interval are set). You can
+  # also list them here to override the schedule.
+  builtin_jobs:
+    - name: imap_email_fetch
+      schedule: "*/5 * * * *"        # every 5 minutes
+      function: imap.FetchInbox       # placeholder — user registers via cron.Register("imap.FetchInbox", ...)
+      timezone: UTC
+      description: "Auto-on when imap.enabled + imap.fetch_interval"
+    - name: imap_inbox_sync
+      schedule: "0 * * * *"           # hourly
+      function: imap.SyncInbox
+      timezone: UTC
+      description: "Auto-on when imap.enabled + imap.fetch_sent"
+  jobs:
+    - name: cleanup_expired_sessions
+      schedule: "0 3 * * *"           # daily at 3am
+      function: workers.CleanupSessions
+      timezone: UTC
+      description: "Delete expired user sessions from the database"
+      tags: [maintenance, daily]
+    - name: daily_summary_email
+      schedule: "0 9 * * 1-5"          # weekdays 9am
+      function: workers.DailySummaryEmail
+      timezone: UTC
+      description: "Send the daily summary email to all admins"
+      tags: [reports, weekdays]
+  controller:
+    enabled: true
+    base_path: /api/cron
+    middleware: [auth, rbac]
+
+# ═══════════════════════════════════════════════════════════════════════
+# CI/CD
+# ═══════════════════════════════════════════════════════════════════════
+ci:
+  enabled: true              # was missing -> ci.yml was never generated
+  provider: github           # github | gitlab
+  go_version: "1.22"
+  steps:
+    lint: true
+    test: true
+    build: true
+    docker: true
+    deploy: false            # set true when ready for auto-deploy
+ 
+security:
+  secrets_scanning: true      # standalone CI step (only used when scanning.enabled is false)
+  dependency_scanning: true   # standalone govulncheck step (only used when scanning.enabled is false)
+  sql_injection_tests: true   # CI step: go test ./tests/security/...
+  scanning:
+    enabled: true
+ 
+    # ── Software Composition Analysis (SCA) ──
+    sca:
+      enabled: true
+      tools:
+        - govulncheck      # Go official — uses Go vulnerability database
+        - nancy            # Scans go list output against Sonatype OSS Index
+        - trivy            # Aqua Security — scans go.mod
+        - snyk             # Optional — requires SNYK_TOKEN secret
+ 
+    # ── Static Application Security Testing (SAST) ──
+    sast:
+      enabled: true
+      tools:
+        - gosec
+        - semgrep
+        - codeql
+ 
+    # ── Secret Detection ──
+    # detect-secrets needs a baseline: run `make secrets-baseline` once and commit it
+    secrets:
+      enabled: true
+      tools:
+        - trufflehog
+        - detect-secrets
+      fail_on_find: true
+ 
+    # ── Container Image Scanning ──
+    container:
+      enabled: true
+      tools:
+        - trivy
+        - grype
+      severity_threshold: HIGH,CRITICAL   # "HIGH" alone is also expanded to HIGH,CRITICAL by the generator
+ 
+    # ── Infrastructure as Code Scanning ──
+    iac:
+      enabled: true
+      tools:
+        - checkov
+        - kubeconform
+        - kube-score
+ 
+    # ── License Compliance ──
+    licenses:
+      enabled: true
+      allowed:
+        - MIT
+        - Apache-2.0
+        - BSD-2-Clause
+        - BSD-3-Clause
+        - ISC
+      forbidden:             # informational; enforced implicitly by the allow-list
+        - GPL-2.0
+        - GPL-3.0
+        - AGPL-3.0
+ 
+    # ── SBOM Generation ──
+    # Software Bill of Materials for supply chain transparency
+
+    sbom:
+      enabled: true
+      format: cyclonedx-json   # cyclonedx-json | spdx-json
+      tools:
+        - syft
+ 
+    # ── Code Coverage gate (enforced in the CI test job and `make coverage-check`) ──
+    coverage:
+      enabled: true
+      minimum: 70
+ 
+    # ── SonarQube / Quality Gate ──
+    sonarqube:
+      enabled: false
+      host_env: SONAR_HOST
+      token_env: SONAR_TOKEN
+      # project_key: optional. Defaults to the module path with "/" replaced by "_".
+      # (The old value "{{ config.project.module }}" was a literal string, never rendered.)
+
+# ═══════════════════════════════════════════════════════════════════════
+# LOAD BALANCER / DEPLOYMENT
+# ═══════════════════════════════════════════════════════════════════════
+deployment:
+  docker:
+    multi_stage: true
+    port: 3000
+
+  kubernetes:
+    enabled: true
+    replicas: 3
+    service_type: ClusterIP
+    ingress:
+      enabled: true
+      host: api.vifber.bio
+      tls: true
+    hpa:
+      enabled: true
+      min_replicas: 3
+      max_replicas: 20
+      target_cpu: 70
+
+  load_balancer:
+    type: nginx                # nginx | traefik | cloudflare
+    rate_limit: 100r/s
+    ssl: true
+
+# ═══════════════════════════════════════════════════════════════════════
+# OBSERVABILITY — You cannot run production blind.
+# Why: Without metrics/logs/traces, you cannot debug outages or optimize.
+# ═══════════════════════════════════════════════════════════════════════
+observability:
+  enabled: true
+  # ═══════════════════════════════════════════════════════════════════════
+  # # CACHE — Redis prevents repeated DB hits for hot data.
+  # # Why: User profiles, config, session lookups. 10ms vs 100ms+ DB call.
+  # # ═══════════════════════════════════════════════════════════════════════
+  cache:
+    enabled: False
+    ttl: 5m
+    prefix: None                          # key prefix for ALL shared redis state
+    paths: []                              # allow-list of path prefixes to cache
+    exclude_paths: [/api/auth]
+    vary_by: [Authorization, Cookie]
+  # https://docs.gofiber.io/middleware/cache
+
+  
+  # # ═══════════════════════════════════════════════════════════════════════
+  # # RESILIENCE — Circuit breaker prevents cascading failures.
+  # # Why: If payment API is down, don't hammer it. Fail fast.
+  # # ═══════════════════════════════════════════════════════════════════════
+  circuit_breaker:
+    enabled: true
+    failure_threshold: 5    # trips after 5 consecutive failures
+    half_open_requests: 2   # test requests in half-open state
+    success_threshold: 2
+    timeout: 30s                         # how long to stay open before half-open
+    apply_to: [{path: /api/payments, name: payment}]  
+  # https://docs.gofiber.io/contrib/v3_circuitbreaker_v1.x.x/circuitbreaker/
+
+
+  # # ═══════════════════════════════════════════════════════════════════════
+  # # AUDIT LOGGING — Required for B2B / compliance.
+  # # Why: Who changed what and when. SOC2, GDPR, HIPAA demand this.
+  # # ═══════════════════════════════════════════════════════════════════════
+  audit:
+    enabled: true
+    log_changes: true         # record old_value → new_value
+    retained_days: 365        # auto-cleanup old records
+    events:
+      - user.created
+      - user.updated
+      - user.deleted
+      - role.changed
+    
+    redact_fields: [password, password_hash, token, access_token,refresh_token, secret, api_key, otp, pin]
+    actor_local_key: user_id
+  # # ═══════════════════════════════════════════════════════════════════════
+  # # IDEMPOTENCY — Safe to retry POST/PUT without side effects.
+  # # Why: Network blips cause duplicate charges, duplicate records.
+  # # ═══════════════════════════════════════════════════════════════════════
+  idempotency:
+    enabled: true
+    header: Idempotency-Key     # client sends UUID
+    ttl: 30m                  # how long to remember the key
+    paths: [/api]
+  # https://docs.gofiber.io/middleware/idempotency/
+
+  loadshed:
+    enabled: true
+    lower_threshold: 0.80                   # fraction of CPU, 0..1
+    upper_threshold: 0.95
+    interval: 10s
+    retry_after: 5                          # seconds, sent as Retry-After
+  # https://docs.gofiber.io/contrib/v3_coraza_v0.x.x/loadshed/
+  helmet: 
+    enabled: true
+    hsts_max_age: 31536000                # only sent over HTTPS
+    content_security_policy: ""             # leave empty for JSON-only APIs
+    cross_origin_resource_policy: cross-origin
+      #     content_security_policy: "default-src 'self'"
+      #     x_frame_options: DENY
+      #     x_content_type_options: nosniff
+      #     referrer_policy: strict-origin-when-cross-origin
+  # https://docs.gofiber.io/middleware/helmet/
+  
+  # sanitize
+
+  monitor:
+    enabled: true
+    path: /_monitor
+    username_env: MONITOR_USER
+    password_env: MONITOR_PASSWORD
+  # https://docs.gofiber.io/contrib/v3_coraza_v0.x.x/monitor/
+
+  metrics:
+    enabled: true
+    port: 9090                # separate port so /metrics is not public
+    path: /metrics
+    prefix: vifber_bio        # prometheus namespace
+
+  recover:
+    enabled: true
+    stack_trace: true          # jaeger = local dev, otlp = production vendor
+  # https://docs.gofiber.io/middleware/recover
+  
+  request_id:
+    enabled: true
+    header: X-Request-ID          # jaeger = local dev, otlp = production vendor
+  # https://docs.gofiber.io/middleware/requestid/
+
+  health:
+    enabled: true
+    check_redis: false
+    path: /health             # liveness: is process up?
+    ready_path: /ready        # readiness: is DB connected?
+    live_path: /live          # k8s calls this to decide restart
+  # https://docs.gofiber.io/middleware/healthcheck/
+# ═══════════════════════════════════════════════════════════════════════
+# PAYMENT — Stripe / PayPal gateway config.
+# Why: type-check credentials at config-load (NOT at runtime). The
+# generator only validates; you wire the actual SDK calls yourself.
+# Multiple gateways can be enabled at once (Stripe for cards, PayPal
+# for PayPal balances). Each *_env key holds the NAME of an env var
+# (NOT the value itself).
+# ═══════════════════════════════════════════════════════════════════════
+payment:
+  enabled: true
+  gateways:
+    stripe:
+      secret_key_env: STRIPE_SECRET_KEY           # sk_live_xxx / sk_test_xxx
+      webhook_secret_env: STRIPE_WEBHOOK_SECRET   # whsec_xxx (for signature verification)
+      mode: test                                  # "live" | "test" (default "test")
+    paypal:
+      client_id_env: PAYPAL_CLIENT_ID
+      client_secret_env: PAYPAL_CLIENT_SECRET
+      webhook_id_env: PAYPAL_WEBHOOK_ID           # PayPal webhook ID (not a secret)
+      mode: test
+  controller:
+    enabled: true
+    base_path: /api/payments
+    middleware: [auth]                            # auth required for create/confirm; webhook routes bypass

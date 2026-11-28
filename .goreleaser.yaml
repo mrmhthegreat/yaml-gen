@@ -1,0 +1,42 @@
+version: 2
+project_name: yaml-gen
+before:
+  hooks: [go mod tidy]
+builds:
+  - id: generator
+    main: ./cmd/generator
+    binary: yaml-gen
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w"]
+  - id: server
+    main: ./cmd/server
+    binary: yaml-gen-server
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w"]
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - {goos: windows, formats: [zip]}
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:            # the generator reads these at runtime
+      - LICENSE
+      - README.md
+      - m.yaml
+      - templates/**/*
+      - web/**/*
+checksum: {name_template: checksums.txt}
+changelog:                   # release notes grouped from Conventional Commits
+  use: github
+  groups:
+    - {title: Features, regexp: '^.*?feat(\([[:word:]]+\))??!?:.+$', order: 0}
+    - {title: Fixes, regexp: '^.*?(fix|perf)(\([[:word:]]+\))??!?:.+$', order: 1}
+    - {title: Other, order: 999}
+  filters:
+    exclude: ['^docs:', '^test:', '^ci:', '^chore\(deps\)']
+release: {prerelease: auto}

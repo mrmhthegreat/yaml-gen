@@ -1,0 +1,167 @@
+{{- $scan := .Scanning -}}
+{{- $sca := $scan.SCA -}}
+{{- $sast := $scan.SAST -}}
+{{- $secrets := $scan.Secrets -}}
+{{- $container := $scan.Container -}}
+{{- $iac := $scan.IAC -}}
+{{- $lic := $scan.Licenses -}}
+{{- $sbom := $scan.SBOM -}}
+{{- $threshold := .ContainerThreshold -}}
+{{- $fmt := .SBOMFormat -}}
+{{- $image := .ImageName -}}
+# Security scanning targets - run locally before pushing
+
+.PHONY: scan-all scan-sca scan-sast scan-secrets scan-container scan-iac scan-licenses scan-sbom secrets-baseline
+
+export PATH := $(PATH):$(shell go env GOPATH)/bin
+
+SCAN_IMAGE={{ $image }}:scan
+
+scan-all:
+{{- if and $sca $sca.Enabled }}
+	@$(MAKE) scan-sca
+{{- end}}
+{{- if and $sast $sast.Enabled }}
+	@$(MAKE) scan-sast
+{{- end}}
+{{- if and $secrets $secrets.Enabled }}
+	@$(MAKE) scan-secrets
+{{- end}}
+{{- if and $container $container.Enabled }}
+	@$(MAKE) scan-container
+{{- end}}
+{{- if and $iac $iac.Enabled }}
+	@$(MAKE) scan-iac
+{{- end}}
+{{- if and $lic $lic.Enabled }}
+	@$(MAKE) scan-licenses
+{{- end}}
+{{- if and $sbom $sbom.Enabled }}
+	@$(MAKE) scan-sbom
+{{- end}}
+
+{{- if and $sca $sca.Enabled }}
+
+# -- SCA: Dependency vulnerabilities --
+scan-sca:
+{{- range $sca.Tools }}
+{{- if eq . "govulncheck" }}
+	@echo "==> govulncheck"
+	@go install golang.org/x/vuln/cmd/govulncheck@latest
+	@govulncheck ./...
+{{- end}}
+{{- if eq . "nancy" }}
+	@echo "==> nancy"
+	@go list -json -deps ./... | docker run --rm -i sonatypecommunity/nancy:latest sleuth
+{{- end}}
+{{- if eq . "trivy" }}
+	@echo "==> trivy fs"
+	@trivy fs --scanners vuln --severity {{ $threshold }} --exit-code 1 .
+{{- end}}
+{{- if eq . "snyk" }}
+	@echo "==> snyk (requires SNYK_TOKEN)"
+	@snyk test --severity-threshold=high
+{{- end}}
+{{- end}}
+	@true
+{{- end}}
+
+{{- if and $sast $sast.Enabled }}
+
+# -- SAST: Source code analysis --
+scan-sast:
+{{- range $sast.Tools }}
+{{- if eq . "gosec" }}
+	@echo "==> gosec"
+	@go install github.com/securego/gosec/v2/cmd/gosec@latest
+	@gosec -no-fail -conf .gosec.json -fmt text ./...
+{{- end}}
+{{- if eq . "semgrep" }}
+	@echo "==> semgrep"
+	@docker run --rm -v $(CURDIR):/src -w /src semgrep/semgrep semgrep scan --config .semgrep.yml --config p/golang --error --metrics=off
+{{- end}}
+{{- end}}
+	@true
+{{- end}}
+
+{{- if and $secrets $secrets.Enabled }}
+
+# -- Secret detection --
+scan-secrets:
+{{- range $secrets.Tools }}
+{{- if eq . "trufflehog" }}
+	@echo "==> trufflehog"
+	@docker run --rm -v $(CURDIR):/pwd trufflesecurity/trufflehog:latest filesystem /pwd --only-verified --fail
+{{- end}}
+{{- if eq . "detect-secrets" }}
+	@echo "==> detect-secrets"
+	@git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline
+{{- end}}
+{{- end}}
+	@true
+
+secrets-baseline:
+	detect-secrets scan > .secrets.baseline
+{{- end}}
+
+{{- if and $container $container.Enabled }}
+
+# -- Container scan --
+scan-container:
+	@docker build -t $(SCAN_IMAGE) .
+{{- range $container.Tools }}
+{{- if eq . "trivy" }}
+	@trivy image --ignore-unfixed --exit-code 1 --severity {{ $threshold }} $(SCAN_IMAGE)
+{{- end}}
+{{- if eq . "grype" }}
+	@grype $(SCAN_IMAGE) --fail-on {{ $threshold }}
+{{- end}}
+{{- end}}
+{{- end}}
+
+{{- if and $iac $iac.Enabled }}
+
+# -- IaC scan --
+scan-iac:
+{{- range $iac.Tools }}
+{{- if eq . "checkov" }}
+	@checkov -d k8s/ --framework kubernetes
+{{- end}}
+{{- if eq . "kubeconform" }}
+	@kubectl kustomize k8s/ | kubeconform -strict -summary -ignore-missing-schemas
+{{- end}}
+{{- if eq . "kube-score" }}
+	@kubectl kustomize k8s/ | kube-score score -
+{{- end}}
+{{- end}}
+	@true
+{{- end}}
+
+{{- if and $lic $lic.Enabled }}
+
+# -- License check --
+scan-licenses:
+	@go install github.com/google/go-licenses@latest
+{{- if $lic.Allowed }}
+	@go-licenses check ./... --allowed_licenses={{ join $lic.Allowed "," }}
+{{- else}}
+	@go-licenses check ./... --disallowed_types=forbidden,restricted
+{{- end}}
+{{- end}}
+
+{{- if and $sbom $sbom.Enabled }}
+
+# -- SBOM --
+scan-sbom:
+{{- range $sbom.Tools }}
+{{- if eq . "syft" }}
+	@syft dir:. -o {{ $fmt }}=sbom.json
+{{- end}}
+{{- if eq . "trivy" }}
+	@trivy fs --format {{ if hasPrefix $fmt "cyclonedx" }}cyclonedx{{ else }}spdx-json{{ end }} --output sbom.json .
+{{- end}}
+{{- end}}
+{{- if not $sbom.Tools }}
+	@true
+{{- end}}
+{{- end}}

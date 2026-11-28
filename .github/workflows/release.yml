@@ -1,0 +1,36 @@
+# Fully automatic releases, no PR to merge:
+#  push to main -> version computed from Conventional Commits (scripts/next-version.sh)
+#  -> tag pushed -> GoReleaser builds binaries and publishes the GitHub Release.
+# feat: -> minor, fix:/perf: -> patch, breaking (!) -> major. Other commits release nothing.
+name: Release
+on:
+  push: {branches: [main]}
+permissions:
+  contents: write
+concurrency: {group: release, cancel-in-progress: false}
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: {fetch-depth: 0}
+      - name: Compute next version
+        id: ver
+        run: echo "tag=$(scripts/next-version.sh)" >> "$GITHUB_OUTPUT"
+      - name: Nothing to release
+        if: steps.ver.outputs.tag == ''
+        run: echo "No feat/fix commits since the last release."
+      - name: Tag
+        if: steps.ver.outputs.tag != ''
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${{ steps.ver.outputs.tag }}" -m "${{ steps.ver.outputs.tag }}"
+          git push origin "${{ steps.ver.outputs.tag }}"
+      - uses: actions/setup-go@v6
+        if: steps.ver.outputs.tag != ''
+        with: {go-version-file: go.mod}
+      - uses: goreleaser/goreleaser-action@v6
+        if: steps.ver.outputs.tag != ''
+        with: {version: "~> v2", args: release --clean}
+        env: {GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}

@@ -1,0 +1,154 @@
+{{- $ctx := . -}}
+{{- $goVer := .GoVersion -}}
+{{- $image := .ImageName -}}
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+{{- if .StepLint }}
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '{{ $goVer }}'
+          cache: true
+      - name: golangci-lint (backend)
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: latest
+          working-directory: backend
+      - name: golangci-lint (shared)
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: latest
+          working-directory: shared
+{{- end }}
+
+{{- if .StepTest }}
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+      redis:
+        image: redis:7
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '{{ $goVer }}'
+          cache: true
+      # Testing using Go Workspaces at the root level triggers testing all local modules
+      - run: go test ./... -race -coverprofile=coverage.out
+{{- if .CoverageEnabled }}
+      - name: Enforce minimum coverage
+        run: |
+          total=$(go tool cover -func=coverage.out | awk '/^total:/ {gsub("%","",$3); print $3}')
+          echo "Total coverage: ${total}%"
+          awk -v t="$total" -v m={{ .CoverageMinimum }} 'BEGIN { exit !(t+0 >= m+0) }'
+{{- end }}
+{{- end }}
+
+{{- if and .SecDepsScanning (not .ScanOn) }}
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '{{ $goVer }}'
+          cache: true
+      # govulncheck supports workspaces out of the box when targeted with ./... at the root
+      - run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...
+{{- end }}
+
+{{- if and .SecSecretsScanning (not .ScanOn) }}
+  secrets-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: TruffleHog (pull request diff)
+        if: github.event_name == 'pull_request'
+        uses: trufflesecurity/trufflehog@v3.88.0
+        with:
+          path: ./
+          base: "GITHUB_BASE_SHA"
+          head: HEAD
+          extra_args: --only-verified
+      - name: TruffleHog (push)
+        if: github.event_name != 'pull_request'
+        uses: trufflesecurity/trufflehog@v3.88.0
+        with:
+          path: ./
+          extra_args: --only-verified
+{{- end }}
+
+{{- if .SecSQLInjection }}
+  security-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '{{ $goVer }}'
+          cache: true
+      # Points to your workspace-relative backend security tests folder
+      - run: go test ./backend/tests/security/... -v
+{{- end }}
+
+{{- if or .StepBuild .StepDocker }}
+  build:
+    runs-on: ubuntu-latest
+{{- if and .StepLint .StepTest }}
+    needs: [lint, test]
+{{- else if .StepLint }}
+    needs: [lint]
+{{- else if .StepTest }}
+    needs: [test]
+{{- end }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '{{ $goVer }}'
+          cache: true
+{{- if .StepBuild }}
+      - name: Build Modules via Workspace
+        run: go build ./...
+{{- end }}
+{{- if .StepDocker }}
+      - name: Build Docker Container
+        # Uses root context (.) so it can resolve both backend/ and shared/ source directories
+        run: docker build -f infra/docker/Dockerfile -t {{ $image }}:latest .
+{{- end }}
+{{- end }}

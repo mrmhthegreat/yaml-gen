@@ -1,0 +1,108 @@
+
+{{- $ctx := . -}}
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+{{- if .JWTWithEndpoints }}
+
+package handlers
+
+import (
+        "log"
+        "time"
+
+        "github.com/gofiber/fiber/v3"
+        "github.com/golang-jwt/jwt/v5"
+        "github.com/spf13/viper"
+
+        dtopkg "{{ $paths.DTO }}"
+        jwtpkg "{{ $paths.JWT }}"
+        errorspkg "{{ $cfg.Project.Module }}/pkg/errors"
+        resppkg "{{ $paths.Response }}"
+)
+
+type TokenHandler struct{}
+
+func NewTokenHandler() *TokenHandler {
+        return &TokenHandler{}
+}
+
+{{ range .JWTWithEndpoints -}}
+{{- $name := .Name | capitalize -}}
+{{- $nameField := .Name | go_field -}}
+{{- $expiryHours := .ExpiryHours -}}
+{{- if lt $expiryHours 1 }}{{- $expiryHours = 24 -}}{{- end }}
+{{- $algDefault := or2 .Algorithm "HS256" }}
+
+// Generate{{ $name }} generates a {{ .Name }} JWT token
+// @Summary Generate {{ .Name }} token
+// @Description Generate a JWT token for {{ .Name }}
+// @Tags Tokens
+// @Accept json
+// @Produce json
+{{- range .Middleware }}
+// @Security {{ . | capitalize }}Auth
+{{- end }}
+// @Param input body dtopkg.{{ $nameField }}Input true "Token generation input"
+// @Success 200 {object} resppkg.TokenResponse "Token generated successfully"
+// @Failure 400 {object} resppkg.ErrorResponse "Invalid input"
+// @Failure 500 {object} resppkg.ErrorResponse "Internal server error"
+// @Router {{ path_join "/api/auth" .Endpoint }} [post]
+func (h *TokenHandler) Generate{{ $name }}(c fiber.Ctx) error {
+        var input dtopkg.{{ $nameField }}Input
+        if err := c.Bind().Body(&input); err != nil {
+                return errorspkg.SendError(c, fiber.StatusBadRequest, "invalid_json")
+        }
+
+        claims := jwt.MapClaims{
+                "exp":        time.Now().Add(time.Hour * {{ $expiryHours }}).Unix(),
+                "iat":        time.Now().Unix(),
+                "token_type": "{{ .Name }}",
+        }
+
+        // Build claims from sources
+{{- range .Claims }}
+{{- $src := or2 .Source "input" -}}
+{{- $claimField := .Name | go_field -}}
+{{- if eq $src "config" }}
+        // {{ .Name }} from config
+{{- if eq .Type "string" }}
+        if val := viper.GetString("{{ .ConfigKey }}"); val != "" {
+                claims["{{ .Name }}"] = val
+        }
+{{- else if or (or (eq .Type "uint") (eq .Type "int")) (eq .Type "int64") }}
+        if val := viper.GetInt("{{ .ConfigKey }}"); val != 0 {
+                claims["{{ .Name }}"] = val
+        }
+{{- else if eq .Type "bool" }}
+        claims["{{ .Name }}"] = viper.GetBool("{{ .ConfigKey }}")
+{{- else }}
+        if val := viper.GetString("{{ .ConfigKey }}"); val != "" {
+                claims["{{ .Name }}"] = val
+        }
+{{- end }}
+{{- else if eq $src "local" }}
+        // {{ .Name }} from context locals
+        if val := utilspkg.LocalsAny(c, "{{ or2 .LocalKey .Name }}"); val != nil {
+                claims["{{ .Name }}"] = val
+        }
+{{- else }}
+        // {{ .Name }} from input body
+        claims["{{ .Name }}"] = input.{{ $claimField }}
+{{- end }}
+{{- end }}
+
+        tokenString, err := jwtpkg.Generate{{ $name }}Token(claims)
+        if err != nil {
+                log.Printf("Error generating {{ .Name }}: %v", err)
+                return errorspkg.SendError(c, fiber.StatusInternalServerError, "token_generation_failed")
+        }
+
+        return c.JSON(resppkg.TokenResponse{
+                Token:     tokenString,
+                Algorithm: "{{ $algDefault }}",
+                ExpiresIn: {{ $expiryHours }} * 3600,
+                TokenType: "{{ .Name }}",
+        })
+}
+{{- end }}
+{{- end }}

@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: {{ .App.Namespace }}
+
+resources:
+  - 00-namespace.yaml
+  - 01-configmap.yaml
+  - 02-secret.yaml
+  - 03-deployment.yaml
+  - 04-service.yaml
+{{- if and .K8s.Ingress .K8s.Ingress.Enabled }}
+  - 05-ingress.yaml
+{{- end }}
+{{- if and .K8s.HPA .K8s.HPA.Enabled }}
+  - 06-hpa.yaml
+{{- end }}
+{{- if and .K8s.PDB .K8s.PDB.Enabled }}
+  - 07-pdb.yaml
+{{- end }}

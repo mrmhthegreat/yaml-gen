@@ -1,0 +1,133 @@
+{{- $C := .ConversationTable -}}
+{{- $M := .MessageTable -}}
+{{- $uid := .UserIDType -}}
+{{- $S := . -}}
+{{- $uidSQL := "bigint" -}}
+{{- $uidSQL = $uid.SQLType -}}
+{{- $clive := "" -}}
+{{- if $C.SoftDeleteEnabled }}{{- $clive = " AND c.deleted_at IS NULL" -}}{{- end -}}
+{{- $mlive := "" -}}
+{{- if $M.SoftDeleteEnabled }}{{- $mlive = " AND m.deleted_at IS NULL" -}}{{- end -}}
+
+-- name: ChatGetConversation :one
+SELECT * FROM conversations
+WHERE id = sqlc.arg('id')::text{{ if $C.SoftDeleteEnabled }} AND deleted_at IS NULL{{ end }};
+
+-- name: ChatGetConversationBetween :one
+SELECT * FROM conversations
+WHERE ((user_id = sqlc.arg('user_a')::{{ $uidSQL }} AND receiver_id = sqlc.arg('user_b')::{{ $uidSQL }})
+    OR (user_id = sqlc.arg('user_b')::{{ $uidSQL }} AND receiver_id = sqlc.arg('user_a')::{{ $uidSQL }})){{ if $C.SoftDeleteEnabled }} AND deleted_at IS NULL{{ end }}
+LIMIT 1;
+
+-- user_id NULL = unscoped (admin) view; otherwise only that user's conversations. User and receiver come back as JSON.
+-- name: ChatListConversations :many
+SELECT c.*,
+       {{ .UserJSON }} AS "user",
+       {{ .ReceiverJSON }} AS receiver
+FROM conversations c
+WHERE true{{ $clive }}
+  AND (sqlc.narg('user_id')::{{ $uidSQL }} IS NULL OR c.user_id = sqlc.narg('user_id')::{{ $uidSQL }} OR c.receiver_id = sqlc.narg('user_id')::{{ $uidSQL }})
+  AND (sqlc.narg('status')::text IS NULL OR c.status = sqlc.narg('status')::text)
+  AND (sqlc.narg('conv_type')::text IS NULL OR c.conv_type = sqlc.narg('conv_type')::text)
+  AND (sqlc.narg('has_unread')::boolean IS NULL OR NOT sqlc.narg('has_unread')::boolean OR EXISTS (
+        SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.is_read = false AND m.sender_type <> 'user'{{ $mlive }}))
+{{- if or .ConversationSearch .UserSearch }}
+  AND (sqlc.narg('search')::text IS NULL OR (
+{{- range $i, $f := .ConversationSearch -}}
+        c.{{ $f }}::text ILIKE '%' || sqlc.narg('search')::text || '%'{{ if or (lt $i (sub (len $.ConversationSearch) 1)) $.UserSearch }} OR {{ end -}}
+{{- end -}}
+{{- if .UserSearch }}
+        EXISTS (SELECT 1 FROM {{ .UsersTable }} su WHERE su.id = c.user_id AND (
+{{- range $i, $f := .UserSearch -}}
+        su.{{ $f }}::text ILIKE '%' || sqlc.narg('search')::text || '%'{{ if lt $i (sub (len $.UserSearch) 1) }} OR {{ end -}}
+{{- end }})))
+{{- end }}
+  )
+{{- end }}
+ORDER BY
+{{- range .ConversationSorts }}
+  CASE WHEN sqlc.narg('sort_by')::text = '{{ . }}' AND sqlc.narg('sort_dir')::text = 'asc'  THEN c.{{ . }} END ASC,
+  CASE WHEN sqlc.narg('sort_by')::text = '{{ . }}' AND sqlc.narg('sort_dir')::text = 'desc' THEN c.{{ . }} END DESC,
+{{- end }}
+  c.{{ .ConversationOrder }}, c.id DESC
+LIMIT sqlc.arg('lim')::integer OFFSET sqlc.arg('off')::integer;
+
+-- name: ChatCountConversations :one
+SELECT count(*) FROM conversations c
+WHERE true{{ $clive }}
+  AND (sqlc.narg('user_id')::{{ $uidSQL }} IS NULL OR c.user_id = sqlc.narg('user_id')::{{ $uidSQL }} OR c.receiver_id = sqlc.narg('user_id')::{{ $uidSQL }})
+  AND (sqlc.narg('status')::text IS NULL OR c.status = sqlc.narg('status')::text)
+  AND (sqlc.narg('conv_type')::text IS NULL OR c.conv_type = sqlc.narg('conv_type')::text)
+  AND (sqlc.narg('has_unread')::boolean IS NULL OR NOT sqlc.narg('has_unread')::boolean OR EXISTS (
+        SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.is_read = false AND m.sender_type <> 'user'{{ $mlive }}))
+{{- if or .ConversationSearch .UserSearch }}
+  AND (sqlc.narg('search')::text IS NULL OR (
+{{- range $i, $f := .ConversationSearch -}}
+        c.{{ $f }}::text ILIKE '%' || sqlc.narg('search')::text || '%'{{ if or (lt $i (sub (len $.ConversationSearch) 1)) $.UserSearch }} OR {{ end -}}
+{{- end -}}
+{{- if .UserSearch }}
+        EXISTS (SELECT 1 FROM {{ .UsersTable }} su WHERE su.id = c.user_id AND (
+{{- range $i, $f := .UserSearch -}}
+        su.{{ $f }}::text ILIKE '%' || sqlc.narg('search')::text || '%'{{ if lt $i (sub (len $.UserSearch) 1) }} OR {{ end -}}
+{{- end }})))
+{{- end }}
+  )
+{{- end }};
+
+-- name: ChatCreateConversation :one
+INSERT INTO conversations ({{ range $i, $c := $C.InsertColumns }}{{- if $i }}, {{- end }}{{ $c.ColumnQ }}{{- end }})
+VALUES ({{ range $i, $c := $C.InsertColumns }}{{- if $i }}, {{- end }}sqlc.arg('{{ $c.Column }}'){{- end }})
+RETURNING *;
+
+-- name: ChatUpdateConversationStatus :one
+UPDATE conversations SET status = sqlc.arg('status')::text, updated_at = now()
+WHERE id = sqlc.arg('id')::text{{ if $C.SoftDeleteEnabled }} AND deleted_at IS NULL{{ end }}
+RETURNING *;
+
+-- Bumps the conversation after a message: run it with ChatCreateMessage inside store.InTx.
+-- name: ChatTouchConversation :exec
+UPDATE conversations SET last_message = sqlc.arg('last_message')::text, updated_at = now()
+WHERE id = sqlc.arg('id')::text;
+
+-- Sets conv_type when it's empty (auto-detected from the first message's mode).
+-- name: ChatSetConvType :exec
+UPDATE conversations SET conv_type = sqlc.arg('conv_type')::text, updated_at = now()
+WHERE id = sqlc.arg('id')::text AND (conv_type IS NULL OR conv_type = '');
+
+-- name: ChatListMessages :many
+SELECT m.* FROM messages m
+WHERE m.conversation_id = sqlc.arg('conversation_id')::text{{ $mlive }}
+  AND (sqlc.narg('sender_type')::text IS NULL OR m.sender_type = sqlc.narg('sender_type')::text)
+  AND (sqlc.narg('is_read')::boolean IS NULL OR m.is_read = sqlc.narg('is_read')::boolean)
+{{- if .MessageSearch }}
+  AND (sqlc.narg('search')::text IS NULL OR ({{ range $i, $f := .MessageSearch }}m.{{ $f }}::text ILIKE '%' || sqlc.narg('search')::text || '%'{{ if lt $i (sub (len $.MessageSearch) 1) }} OR {{ end }}{{ end }}))
+{{- end }}
+ORDER BY
+{{- range .MessageSorts }}
+  CASE WHEN sqlc.narg('sort_dir')::text = 'asc'  THEN m.{{ . }} END ASC,
+  CASE WHEN sqlc.narg('sort_dir')::text = 'desc' THEN m.{{ . }} END DESC,
+{{- end }}
+  m.{{ .MessageOrder }}, m.id ASC
+LIMIT sqlc.arg('lim')::integer OFFSET sqlc.arg('off')::integer;
+
+-- name: ChatCountMessages :one
+SELECT count(*) FROM messages m
+WHERE m.conversation_id = sqlc.arg('conversation_id')::text{{ $mlive }}
+  AND (sqlc.narg('sender_type')::text IS NULL OR m.sender_type = sqlc.narg('sender_type')::text)
+  AND (sqlc.narg('is_read')::boolean IS NULL OR m.is_read = sqlc.narg('is_read')::boolean)
+{{- if .MessageSearch }}
+  AND (sqlc.narg('search')::text IS NULL OR ({{ range $i, $f := .MessageSearch }}m.{{ $f }}::text ILIKE '%' || sqlc.narg('search')::text || '%'{{ if lt $i (sub (len $.MessageSearch) 1) }} OR {{ end }}{{ end }}))
+{{- end }};
+
+-- name: ChatCreateMessage :one
+INSERT INTO messages ({{ range $i, $c := $M.InsertColumns }}{{- if $i }}, {{- end }}{{ $c.ColumnQ }}{{- end }})
+VALUES ({{ range $i, $c := $M.InsertColumns }}{{- if $i }}, {{- end }}sqlc.arg('{{ $c.Column }}'){{- end }})
+RETURNING *;
+
+-- The reader sees the other side's messages: a user reading marks every staff (non-user) message read,
+-- staff reading marks only user messages.
+-- name: ChatMarkMessagesRead :exec
+UPDATE messages SET is_read = true, updated_at = now()
+WHERE conversation_id = sqlc.arg('conversation_id')::text AND is_read = false{{ if $M.SoftDeleteEnabled }} AND deleted_at IS NULL{{ end }}
+  AND ((sqlc.arg('reader_is_user')::boolean AND sender_type <> 'user')
+    OR (NOT sqlc.arg('reader_is_user')::boolean AND sender_type = 'user'));

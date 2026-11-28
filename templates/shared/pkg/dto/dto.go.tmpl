@@ -1,0 +1,62 @@
+
+{{- $cfg := .Config -}}
+{{- $dbImport := .DBImportPath -}}
+{{- $m := .Model -}}
+
+package dto
+
+import (
+{{- if .HasFormDTOs }}
+	"mime/multipart"
+{{- end }}
+	"{{ $dbImport }}"
+)
+
+{{ range .DTOQueries -}}
+{{- $q := . -}}
+// {{ $q.DTO }} is db.{{ $q.Name }}Params: sqlc's own struct, so there is no second copy.
+// JSON tags come from sqlc. The handler overwrites server-set fields (ID, OwnerID) after BodyParser.
+type {{ $q.DTO }} db.{{ $q.Name }}Params
+
+{{- if $q.Checks }}
+
+// Validate is generated from the `validate:` rules in the YAML (no reflection, no tags).
+func (r *{{ $q.DTO }}) Validate() error {
+	errs := FieldErrors{}
+{{- range $q.Checks }}
+	{{ . }}
+{{- end }}
+	return errs.OrNil()
+}
+{{- end }}
+
+func (r {{ $q.DTO }}) Params() db.{{ $q.Name }}Params { return db.{{ $q.Name }}Params(r) }
+
+{{ end -}}
+
+{{ range .FormDTOs -}}
+{{- $f := . -}}
+// {{ $f.Name }} is the multipart/form-data envelope for {{ $f.Alias }}.
+// It carries form tags (the sqlc alias can't) plus *multipart.FileHeader
+// fields, so a single c.Bind().Body(&form) fills everything from a
+// multipart request. Use the bare {{ $f.Alias }} for pure-JSON clients.
+type {{ $f.Name }} struct {
+{{- range $f.Fields }}
+	{{ .GoName }} {{ .GoType }} `json:"{{ .JSONTag }}" form:"{{ .JSONTag }}"{{ if .ValidateTag }} validate:"{{ .ValidateTag }}"{{ end }}`
+{{- end }}
+{{- range $f.Files }}
+	{{ .GoName }} *multipart.FileHeader `json:"-" form:"{{ .FormTag }}"`
+{{- end }}
+}
+
+// DTO converts the form envelope into the plain {{ $f.Alias }} alias.
+// File fields are NOT copied — the handler reads them via c.FormFile /
+// the struct fields above, uploads them, and stores the resulting URL.
+func (f {{ $f.Name }}) DTO() {{ $f.Alias }} {
+	return {{ $f.Alias }}{
+{{- range $f.Fields }}
+		{{ .GoName }}: f.{{ .GoName }},
+{{- end }}
+	}
+}
+{{ end }}

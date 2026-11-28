@@ -1,0 +1,60 @@
+{{- $uid := .UserIDType -}}
+{{- $cfg := .Config -}}
+{{- if .WebSocket.Enabled -}}
+{{- if eq .WebSocket.HandlerType "dedicated" -}}
+
+package event
+
+import (
+	"sync"
+	notifpkg "sandbox/shared/notification"
+
+	ws "{{ $cfg.Project.Module }}/internal/websocket"
+)
+
+type Hub struct {
+{{- if .NotifyWSOn }}
+	notify chan map[string]interface{}
+{{- end }}
+	mu sync.RWMutex
+}
+
+var Default = Hub{
+{{- if .NotifyWSOn }}
+	notify: make(chan map[string]interface{}, 200),
+{{- end }}
+}
+
+func (h *Hub) Run() {
+	for {
+{{- if .NotifyWSOn }}
+		select {
+		case notif := <-h.notify:
+			userID, _ := notif["user_id"].({{ $uid.GoType }})
+			if userID != {{ $uid.ZeroValue }} {
+				if ws.BroadcastRegistry.User != nil {
+					ws.BroadcastRegistry.User.BroadcastToUser(userID, map[string]interface{}{"type": "notification", "data": notif})
+				}
+			} else {
+				ws.BroadcastToAllRoles(map[string]interface{}{"type": "notification", "data": notif})
+			}
+		}
+{{- else }}
+		_ = h.mu.RLock()
+		h.mu.RUnlock()
+	}
+{{- end }}
+}
+
+func BroadcastAll(msg interface{}) {
+	ws.BroadcastToAllRoles(msg)
+	if ws.BroadcastRegistry.User != nil {
+		ws.BroadcastRegistry.User.BroadcastToUser(0, msg)
+	}
+}
+
+func Start() {
+	go Default.Run()
+}
+{{- end }}
+{{- end }}
