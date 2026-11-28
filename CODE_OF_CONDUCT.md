@@ -24,7 +24,7 @@ Maintainers may remove, edit or reject comments, commits, issues and other
 contributions that violate this Code of Conduct, and may temporarily or
 permanently ban contributors for behavior they deem inappropriate.
 
-Report problems privately to the maintainers at **conduct@yourorg.example**
+Report problems privately to the maintainers at **conduct@mrmhthegreat.example**
 (replace with your real address). All reports are reviewed and handled
 confidentially.
 

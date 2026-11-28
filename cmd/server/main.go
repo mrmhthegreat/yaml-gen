@@ -45,8 +45,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yourorg/yaml-gen/pkg/config"
-	"github.com/yourorg/yaml-gen/pkg/errors"
+	"github.com/mrmhthegreat/yaml-gen/pkg/config"
+	"github.com/mrmhthegreat/yaml-gen/pkg/errors"
 )
 
 var (

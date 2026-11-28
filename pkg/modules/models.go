@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yourorg/yaml-gen/pkg/coercion"
-	"github.com/yourorg/yaml-gen/pkg/errors"
+	"github.com/mrmhthegreat/yaml-gen/pkg/coercion"
+	"github.com/mrmhthegreat/yaml-gen/pkg/errors"
 )
 
 // Model — SECTION 6. One GORM/sqlc-backed entity.

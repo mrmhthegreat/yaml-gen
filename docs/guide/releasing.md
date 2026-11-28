@@ -34,13 +34,13 @@ Publishes the `docs/` folder to GitHub Pages on every push to `main`.
 One-time setup: *Settings → Pages → Source: GitHub Actions*.
 
 ## One-time repository setup
-- Replace the `yourorg` placeholder (GitHub owner) and the example e-mail addresses everywhere:
+- Replace the `mrmhthegreat` placeholder (GitHub owner) and the example e-mail addresses everywhere:
   ```bash
-  grep -rl yourorg . --exclude-dir=.git | xargs sed -i 's/yourorg/YOUR-GITHUB-NAME/g'
+  grep -rl mrmhthegreat . --exclude-dir=.git | xargs sed -i 's/mrmhthegreat/YOUR-GITHUB-NAME/g'
   ```
   On macOS use `sed -i ''`. Also set a real address in `SECURITY.md` and `CODE_OF_CONDUCT.md`, and create
   the `@YOUR-GITHUB-NAME/maintainers` team (or put your username) in `.github/CODEOWNERS`.
-  Note: the Go module path in `go.mod` (`github.com/yourorg/yaml-gen`) is covered by the same command.
+  Note: the Go module path in `go.mod` (`github.com/mrmhthegreat/yaml-gen`) is covered by the same command.
 - Enable *Settings → Code security*: Dependabot alerts, private vulnerability reporting, code scanning.
 - Branch protection on `main`: require the CI jobs and Security jobs to pass.
 - Give workflows write access: *Settings → Actions → General → Workflow permissions → Read and write*

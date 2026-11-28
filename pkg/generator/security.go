@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yourorg/yaml-gen/pkg/config"
-	"github.com/yourorg/yaml-gen/pkg/modules"
+	"github.com/mrmhthegreat/yaml-gen/pkg/config"
+	"github.com/mrmhthegreat/yaml-gen/pkg/modules"
 )
 
 // Produces CI pipelines (security.yml) and Make targets (Makefile.security)

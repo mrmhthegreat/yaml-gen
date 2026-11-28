@@ -15,16 +15,16 @@
 package main
 
 import (
-	"github.com/yourorg/yaml-gen/pkg/postgen"
 	"flag"
 	"fmt"
 	"os"
 	"sort"
 	"strings"
 
-	"github.com/yourorg/yaml-gen/pkg/config"
-	"github.com/yourorg/yaml-gen/pkg/errors"
-	"github.com/yourorg/yaml-gen/pkg/generator"
+	"github.com/mrmhthegreat/yaml-gen/pkg/config"
+	"github.com/mrmhthegreat/yaml-gen/pkg/errors"
+	"github.com/mrmhthegreat/yaml-gen/pkg/generator"
+	"github.com/mrmhthegreat/yaml-gen/pkg/postgen"
 )
 
 func main() {

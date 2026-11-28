@@ -12,7 +12,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/yourorg/yaml-gen/pkg/errors"
+	"github.com/mrmhthegreat/yaml-gen/pkg/errors"
 )
 
 type Kind string

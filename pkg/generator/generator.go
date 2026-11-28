@@ -8,12 +8,12 @@
 package generator
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"bytes"
 	"fmt"
+	"go/ast"
 	"go/format"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -21,9 +21,9 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/yourorg/yaml-gen/pkg/coercion"
-	"github.com/yourorg/yaml-gen/pkg/config"
-	"github.com/yourorg/yaml-gen/pkg/modules"
+	"github.com/mrmhthegreat/yaml-gen/pkg/coercion"
+	"github.com/mrmhthegreat/yaml-gen/pkg/config"
+	"github.com/mrmhthegreat/yaml-gen/pkg/modules"
 )
 
 // Generator is the rendering engine. One instance per generation run.
@@ -167,11 +167,11 @@ func (g *Generator) makeFuncs() template.FuncMap {
 		"hasColumnKind": hasColumnKind, // checks whether any EmailColumn in a slice has the given Kind
 
 		// ── Jinja-compat string filters ──
-		"default": jinjaDefault,
-		"replace": func(s, old, new string) string { return strings.ReplaceAll(s, old, new) },
-		"route_call": routeCall,
-		"route_mw": routeMiddleware,
-		"mw_func": middlewareFuncName,
+		"default":      jinjaDefault,
+		"replace":      func(s, old, new string) string { return strings.ReplaceAll(s, old, new) },
+		"route_call":   routeCall,
+		"route_mw":     routeMiddleware,
+		"mw_func":      middlewareFuncName,
 		"route_mw_pre": routeMiddlewarePre,
 	}
 }

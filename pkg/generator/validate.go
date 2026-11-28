@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yourorg/yaml-gen/pkg/coercion"
+	"github.com/mrmhthegreat/yaml-gen/pkg/coercion"
 )
 
 // plain Go check lines (no reflection, no go-playground tags) and provides

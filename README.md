@@ -7,12 +7,12 @@
 Models, REST API, auth, RBAC, queues, payments, observability, Docker/Kubernetes and CI —
 generated for **Fiber v3**, **Gin** or **Chi**.
 
-[![CI](https://github.com/yourorg/yaml-gen/actions/workflows/ci.yml/badge.svg)](https://github.com/yourorg/yaml-gen/actions/workflows/ci.yml)
-[![Security](https://github.com/yourorg/yaml-gen/actions/workflows/security.yml/badge.svg)](https://github.com/yourorg/yaml-gen/actions/workflows/security.yml)
-[![Release](https://img.shields.io/github/v/release/yourorg/yaml-gen)](https://github.com/yourorg/yaml-gen/releases)
+[![CI](https://github.com/mrmhthegreat/yaml-gen/actions/workflows/ci.yml/badge.svg)](https://github.com/mrmhthegreat/yaml-gen/actions/workflows/ci.yml)
+[![Security](https://github.com/mrmhthegreat/yaml-gen/actions/workflows/security.yml/badge.svg)](https://github.com/mrmhthegreat/yaml-gen/actions/workflows/security.yml)
+[![Release](https://img.shields.io/github/v/release/mrmhthegreat/yaml-gen)](https://github.com/mrmhthegreat/yaml-gen/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Documentation](https://yourorg.github.io/yaml-gen/) · [Getting started](docs/guide/getting-started.md) · [Configuration](docs/guide/configuration.md) · [Contributing](CONTRIBUTING.md)
+[Documentation](https://mrmhthegreat.github.io/yaml-gen/) · [Getting started](docs/guide/getting-started.md) · [Configuration](docs/guide/configuration.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -29,7 +29,7 @@ generated for **Fiber v3**, **Gin** or **Chi**.
 ## Quick start
 
 ```bash
-git clone https://github.com/yourorg/yaml-gen.git && cd yaml-gen
+git clone https://github.com/mrmhthegreat/yaml-gen.git && cd yaml-gen
 go build -o bin/yaml-gen ./cmd/generator
 
 bin/yaml-gen --config m.yaml --validate-only      # check the config

@@ -7,7 +7,7 @@ Security fixes are provided for the latest released minor version.
 **Please do not open a public issue for security problems.**
 
 Use GitHub's private reporting: **Security → Report a vulnerability** on this
-repository, or email **security@yourorg.example** (replace with your address).
+repository, or email **security@mrmhthegreat.example** (replace with your address).
 
 Include the affected version, a description, reproduction steps and the impact.
 You can expect an acknowledgement within 3 working days and a status update

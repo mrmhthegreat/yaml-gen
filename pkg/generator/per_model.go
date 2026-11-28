@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yourorg/yaml-gen/pkg/coercion"
-	"github.com/yourorg/yaml-gen/pkg/config"
-	"github.com/yourorg/yaml-gen/pkg/modules"
+	"github.com/mrmhthegreat/yaml-gen/pkg/coercion"
+	"github.com/mrmhthegreat/yaml-gen/pkg/config"
+	"github.com/mrmhthegreat/yaml-gen/pkg/modules"
 )
 
 // per_model.go wires the per-model + project-wide outputs. The heavy SQL
@@ -302,9 +302,9 @@ func findFieldOn(m *modules.Model, name string) *coercion.Field {
 
 // JoinTableDef is one many-to-many join table for the schema template.
 type JoinTableDef struct {
-	Name     string // join table name
-	OwnCol   string // <this table>_id
-	OtherCol string // <other model>_id
+	Name      string // join table name
+	OwnCol    string // <this table>_id
+	OtherCol  string // <other model>_id
 	OwnType   string // SQL type of this model's PK  (bigint | text | uuid)
 	OtherType string // SQL type of the other model's PK
 }
@@ -328,9 +328,9 @@ func (g *Generator) buildJoinTables(ctx *SQLModelContext) {
 			name = joinTableName(ctx.TableName, other)
 		}
 		ctx.JoinTables = append(ctx.JoinTables, JoinTableDef{
-			Name:     name,
-			OwnCol:   ctx.TableName + "_id",
-			OtherCol: strings.ToLower(rel.Model) + "_id",
+			Name:      name,
+			OwnCol:    ctx.TableName + "_id",
+			OtherCol:  strings.ToLower(rel.Model) + "_id",
 			OwnType:   modelPKSQLType(m),
 			OtherType: modelPKSQLType(rm),
 		})

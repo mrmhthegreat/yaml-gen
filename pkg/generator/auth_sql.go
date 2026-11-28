@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yourorg/yaml-gen/pkg/coercion"
+	"github.com/mrmhthegreat/yaml-gen/pkg/coercion"
 )
 
 // AuthColumn is one INSERT column + its SQL value expression.

@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/yourorg/yaml-gen/pkg/modules"
+	"github.com/mrmhthegreat/yaml-gen/pkg/modules"
 )
 
 // dashboard.go — per-model WEB DASHBOARD handler context.

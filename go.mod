@@ -1,4 +1,4 @@
-module github.com/yourorg/yaml-gen
+module github.com/mrmhthegreat/yaml-gen
 
 go 1.26.10
 

@@ -3,9 +3,9 @@ package config
 import (
 	"strings"
 
-	"github.com/yourorg/yaml-gen/pkg/coercion"
-	"github.com/yourorg/yaml-gen/pkg/errors"
-	"github.com/yourorg/yaml-gen/pkg/modules"
+	"github.com/mrmhthegreat/yaml-gen/pkg/coercion"
+	"github.com/mrmhthegreat/yaml-gen/pkg/errors"
+	"github.com/mrmhthegreat/yaml-gen/pkg/modules"
 )
 
 // ensureModelFields runs the per-model coercion passes:

@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yourorg/yaml-gen/pkg/coercion"
+	"github.com/mrmhthegreat/yaml-gen/pkg/coercion"
 )
 
 // SQLCGoType is one go_type spec in an override rule.

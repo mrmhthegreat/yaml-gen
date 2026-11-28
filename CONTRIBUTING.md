@@ -7,7 +7,7 @@ Requirements: **Go 1.26+**. Optional: [`sqlc`](https://sqlc.dev) (the generator
 runs it after generation).
 
 ```bash
-git clone https://github.com/yourorg/yaml-gen.git && cd yaml-gen
+git clone https://github.com/mrmhthegreat/yaml-gen.git && cd yaml-gen
 make test
 ```
 

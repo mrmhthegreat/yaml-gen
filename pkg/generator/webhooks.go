@@ -3,8 +3,8 @@ package generator
 import (
 	"strings"
 
-	"github.com/yourorg/yaml-gen/pkg/config"
-	"github.com/yourorg/yaml-gen/pkg/modules"
+	"github.com/mrmhthegreat/yaml-gen/pkg/config"
+	"github.com/mrmhthegreat/yaml-gen/pkg/modules"
 )
 
 // Also emits the SQL schema for the webhooks + webhook_deliveries tables

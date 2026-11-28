@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yourorg/yaml-gen/pkg/errors"
+	"github.com/mrmhthegreat/yaml-gen/pkg/errors"
 )
 
 // helper to build a registry pre-populated with one enum + one struct
@@ -67,7 +67,7 @@ func TestCoerceField_LegacyGormTag(t *testing.T) {
 	r := newTestRegistry()
 	f := RawField{
 		Field: Field{Name: "Email", YAMLType: "string"},
-		GORM:   "primaryKey;unique;not null;default:local;column:email_addr;type:varchar(120)",
+		GORM:  "primaryKey;unique;not null;default:local;column:email_addr;type:varchar(120)",
 	}
 	errs := errors.New()
 	out := r.CoerceField(&f, "User", "User.Email", "column", errs)
@@ -104,7 +104,7 @@ func TestCoerceField_InlineEnum(t *testing.T) {
 	r := newTestRegistry()
 	f := RawField{
 		Field: Field{Name: "Layout", YAMLType: "enum"},
-		Enum:   &EnumSpec{Name: "PostLayout", Values: []string{"wide", "narrow", "in-app"}, Default: "wide"},
+		Enum:  &EnumSpec{Name: "PostLayout", Values: []string{"wide", "narrow", "in-app"}, Default: "wide"},
 	}
 	errs := errors.New()
 	out := r.CoerceField(&f, "Post", "Post.Layout", "column", errs)
@@ -285,10 +285,10 @@ func TestQuoteIdent(t *testing.T) {
 		in   string
 		want string
 	}{
-		{"user", `"user"`},    // reserved
-		{"order", `"order"`},  // reserved
-		{"email", "email"},    // not reserved
-		{"id", "id"},          // not reserved
+		{"user", `"user"`},   // reserved
+		{"order", `"order"`}, // reserved
+		{"email", "email"},   // not reserved
+		{"id", "id"},         // not reserved
 	}
 	for _, c := range cases {
 		got := QuoteIdent(c.in)

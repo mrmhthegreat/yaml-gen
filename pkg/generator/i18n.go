@@ -1,8 +1,8 @@
 package generator
 
 import (
-	"github.com/yourorg/yaml-gen/pkg/config"
-	"github.com/yourorg/yaml-gen/pkg/modules"
+	"github.com/mrmhthegreat/yaml-gen/pkg/config"
+	"github.com/mrmhthegreat/yaml-gen/pkg/modules"
 )
 
 // i18n.go is the Go port of the user's i18n template — emits pkg/i18n/i18n.go

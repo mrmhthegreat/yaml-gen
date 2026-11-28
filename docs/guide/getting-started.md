@@ -1,10 +1,10 @@
 # Getting started
 
 ## 1. Install
-Download a binary from the [Releases](https://github.com/yourorg/yaml-gen/releases) page, or build from source:
+Download a binary from the [Releases](https://github.com/mrmhthegreat/yaml-gen/releases) page, or build from source:
 
 ```bash
-git clone https://github.com/yourorg/yaml-gen.git && cd yaml-gen
+git clone https://github.com/mrmhthegreat/yaml-gen.git && cd yaml-gen
 go build -o bin/yaml-gen ./cmd/generator
 ```
 

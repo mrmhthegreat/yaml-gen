@@ -1,85 +1,85 @@
 package config
 
 import (
-        "strings"
-        "testing"
+	"strings"
+	"testing"
 
-        "github.com/yourorg/yaml-gen/pkg/modules"
+	"github.com/mrmhthegreat/yaml-gen/pkg/modules"
 )
 
 // TestLoad_MissingFile verifies that Load returns an error (not a panic)
 // when the file doesn't exist.
 func TestLoad_MissingFile(t *testing.T) {
-        _, err := Load("/nonexistent/m.yaml")
-        if err == nil {
-                t.Fatal("expected error for missing file")
-        }
-        if !strings.Contains(err.Error(), "read") {
-                t.Errorf("expected 'read' in error, got: %v", err)
-        }
+	_, err := Load("/nonexistent/m.yaml")
+	if err == nil {
+		t.Fatal("expected error for missing file")
+	}
+	if !strings.Contains(err.Error(), "read") {
+		t.Errorf("expected 'read' in error, got: %v", err)
+	}
 }
 
 // TestLoadBytes_InvalidYAML verifies that LoadBytes returns an error
 // for unparseable YAML.
 func TestLoadBytes_InvalidYAML(t *testing.T) {
-        _, err := LoadBytes([]byte("project: [this is\n  broken yaml"), "test")
-        if err == nil {
-                t.Fatal("expected parse error for invalid YAML")
-        }
+	_, err := LoadBytes([]byte("project: [this is\n  broken yaml"), "test")
+	if err == nil {
+		t.Fatal("expected parse error for invalid YAML")
+	}
 }
 
 // TestLoadBytes_MinimalConfig verifies a minimal config (just project)
 // loads and triggers the project.user_model_missing cross-check.
 func TestLoadBytes_MinimalConfig(t *testing.T) {
-        yaml := `
+	yaml := `
 project:
   module: github.com/x/y
   user_model_name: User
 `
-        cfg, err := LoadBytes([]byte(yaml), "test")
-        if err != nil {
-                t.Fatalf("LoadBytes failed: %v", err)
-        }
-        if cfg.Project.Module != "github.com/x/y" {
-                t.Errorf("expected module=github.com/x/y, got %q", cfg.Project.Module)
-        }
-        // Should have a hard error: user_model_name 'User' doesn't match any model
-        found := false
-        for _, ve := range cfg.ValidationErrors.Items() {
-                if ve.Code == "project.user_model_not_found" {
-                        found = true
-                }
-        }
-        if !found {
-                t.Error("expected project.user_model_not_found error (no models declared)")
-        }
+	cfg, err := LoadBytes([]byte(yaml), "test")
+	if err != nil {
+		t.Fatalf("LoadBytes failed: %v", err)
+	}
+	if cfg.Project.Module != "github.com/x/y" {
+		t.Errorf("expected module=github.com/x/y, got %q", cfg.Project.Module)
+	}
+	// Should have a hard error: user_model_name 'User' doesn't match any model
+	found := false
+	for _, ve := range cfg.ValidationErrors.Items() {
+		if ve.Code == "project.user_model_not_found" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("expected project.user_model_not_found error (no models declared)")
+	}
 }
 
 // TestLoadBytes_BadDBDriver verifies the database validator runs.
 func TestLoadBytes_BadDBDriver(t *testing.T) {
-        yaml := `
+	yaml := `
 project:
   module: github.com/x/y
   user_model_name: User
 database:
   driver: mongodb
 `
-        cfg, _ := LoadBytes([]byte(yaml), "test")
-        found := false
-        for _, ve := range cfg.ValidationErrors.Items() {
-                if ve.Code == "database.driver_invalid" {
-                        found = true
-                }
-        }
-        if !found {
-                t.Error("expected database.driver_invalid for mongodb")
-        }
+	cfg, _ := LoadBytes([]byte(yaml), "test")
+	found := false
+	for _, ve := range cfg.ValidationErrors.Items() {
+		if ve.Code == "database.driver_invalid" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("expected database.driver_invalid for mongodb")
+	}
 }
 
 // TestLoadBytes_CoercesGormTag verifies that a `gorm:` tag on a model
 // field is parsed and a deprecation warning is emitted.
 func TestLoadBytes_CoercesGormTag(t *testing.T) {
-        yaml := `
+	yaml := `
 project:
   module: github.com/x/y
   user_model_name: User
@@ -93,44 +93,44 @@ models:
         type: string
         gorm: "unique;not null"
 `
-        cfg, err := LoadBytes([]byte(yaml), "test")
-        if err != nil {
-                t.Fatalf("LoadBytes failed: %v", err)
-        }
-        // Should have at least one legacy_gorm warning
-        found := false
-        for _, ve := range cfg.ValidationErrors.Items() {
-                if ve.Code == "field.legacy_gorm" {
-                        found = true
-                }
-        }
-        if !found {
-                t.Error("expected at least one field.legacy_gorm warning")
-        }
+	cfg, err := LoadBytes([]byte(yaml), "test")
+	if err != nil {
+		t.Fatalf("LoadBytes failed: %v", err)
+	}
+	// Should have at least one legacy_gorm warning
+	found := false
+	for _, ve := range cfg.ValidationErrors.Items() {
+		if ve.Code == "field.legacy_gorm" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("expected at least one field.legacy_gorm warning")
+	}
 
-        // Verify the field was actually coerced: Email.Unique and Email.NotNull
-        // should be true on the model.
-        for _, m := range cfg.Models {
-                if m.Name != "User" {
-                        continue
-                }
-                for _, f := range m.Fields {
-                        if f.Name == "Email" {
-                                if !f.Unique {
-                                        t.Error("expected Email.Unique=true after gorm: parsing")
-                                }
-                                if !f.NotNull {
-                                        t.Error("expected Email.NotNull=true after gorm: parsing")
-                                }
-                        }
-                }
-        }
+	// Verify the field was actually coerced: Email.Unique and Email.NotNull
+	// should be true on the model.
+	for _, m := range cfg.Models {
+		if m.Name != "User" {
+			continue
+		}
+		for _, f := range m.Fields {
+			if f.Name == "Email" {
+				if !f.Unique {
+					t.Error("expected Email.Unique=true after gorm: parsing")
+				}
+				if !f.NotNull {
+					t.Error("expected Email.NotNull=true after gorm: parsing")
+				}
+			}
+		}
+	}
 }
 
 // TestLoadBytes_UserModelAuthInjection verifies that the AUTO-INJECTED
 // auth fields appear on the User model when authentication is enabled.
 func TestLoadBytes_UserModelAuthInjection(t *testing.T) {
-        yaml := `
+	yaml := `
 project:
   module: github.com/x/y
   user_model_name: User
@@ -175,68 +175,68 @@ models:
         type: int64
         primary: true
 `
-        cfg, err := LoadBytes([]byte(yaml), "test")
-        if err != nil {
-                t.Fatalf("LoadBytes failed: %v", err)
-        }
-        var user *modules.Model
-        for i := range cfg.Models {
-                if cfg.Models[i].Name == "User" {
-                        user = &cfg.Models[i]
-                }
-        }
-        if user == nil {
-                t.Fatal("User model not found")
-        }
-        // Email auto-injected (login_methods has email enabled; also register_fields declares it —
-        // either way, Email must be present).
-        hasEmail, hasUsername, hasPassword, hasVerified, hasAuthProvider, hasGoogleID, hasFCMToken := false, false, false, false, false, false, false
-        for _, f := range user.Fields {
-                switch f.Name {
-                case "Email":
-                        hasEmail = true
-                case "Username":
-                        hasUsername = true
-                case "Password":
-                        hasPassword = true
-                case "Verified":
-                        hasVerified = true
-                case "AuthProvider":
-                        hasAuthProvider = true
-                case "GoogleID":
-                        hasGoogleID = true
-                case "FCMToken":
-                        hasFCMToken = true
-                }
-        }
-        // Email is also in register_fields, so it's there.
-        if !hasEmail {
-                t.Error("expected Email to be present")
-        }
-        if !hasPassword {
-                t.Error("expected Password to be auto-injected (email_password.enabled=true)")
-        }
-        if !hasVerified {
-                t.Error("expected Verified to be auto-injected (email_verification.enabled=true)")
-        }
-        if !hasAuthProvider {
-                t.Error("expected AuthProvider to be auto-injected (google social_auth.enabled=true)")
-        }
-        if !hasGoogleID {
-                t.Error("expected GoogleID to be auto-injected (google social_auth.enabled=true)")
-        }
-        if !hasFCMToken {
-                t.Error("expected FCMToken to be auto-injected (fcm.enabled=true)")
-        }
-        // Username is NOT auto-injected because login_methods only has 'email' enabled
-        // (NOT 'username' or 'email_or_username').
-        _ = hasUsername
+	cfg, err := LoadBytes([]byte(yaml), "test")
+	if err != nil {
+		t.Fatalf("LoadBytes failed: %v", err)
+	}
+	var user *modules.Model
+	for i := range cfg.Models {
+		if cfg.Models[i].Name == "User" {
+			user = &cfg.Models[i]
+		}
+	}
+	if user == nil {
+		t.Fatal("User model not found")
+	}
+	// Email auto-injected (login_methods has email enabled; also register_fields declares it —
+	// either way, Email must be present).
+	hasEmail, hasUsername, hasPassword, hasVerified, hasAuthProvider, hasGoogleID, hasFCMToken := false, false, false, false, false, false, false
+	for _, f := range user.Fields {
+		switch f.Name {
+		case "Email":
+			hasEmail = true
+		case "Username":
+			hasUsername = true
+		case "Password":
+			hasPassword = true
+		case "Verified":
+			hasVerified = true
+		case "AuthProvider":
+			hasAuthProvider = true
+		case "GoogleID":
+			hasGoogleID = true
+		case "FCMToken":
+			hasFCMToken = true
+		}
+	}
+	// Email is also in register_fields, so it's there.
+	if !hasEmail {
+		t.Error("expected Email to be present")
+	}
+	if !hasPassword {
+		t.Error("expected Password to be auto-injected (email_password.enabled=true)")
+	}
+	if !hasVerified {
+		t.Error("expected Verified to be auto-injected (email_verification.enabled=true)")
+	}
+	if !hasAuthProvider {
+		t.Error("expected AuthProvider to be auto-injected (google social_auth.enabled=true)")
+	}
+	if !hasGoogleID {
+		t.Error("expected GoogleID to be auto-injected (google social_auth.enabled=true)")
+	}
+	if !hasFCMToken {
+		t.Error("expected FCMToken to be auto-injected (fcm.enabled=true)")
+	}
+	// Username is NOT auto-injected because login_methods only has 'email' enabled
+	// (NOT 'username' or 'email_or_username').
+	_ = hasUsername
 }
 
 // TestModuleNames_NotEmpty sanity-checks the public module list.
 func TestModuleNames_NotEmpty(t *testing.T) {
-        names := ModuleNames()
-        if len(names) < 20 {
-                t.Errorf("expected at least 20 module names, got %d", len(names))
-        }
+	names := ModuleNames()
+	if len(names) < 20 {
+		t.Errorf("expected at least 20 module names, got %d", len(names))
+	}
 }

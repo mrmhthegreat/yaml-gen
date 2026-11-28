@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yourorg/yaml-gen/pkg/coercion"
-	"github.com/yourorg/yaml-gen/pkg/modules"
+	"github.com/mrmhthegreat/yaml-gen/pkg/coercion"
+	"github.com/mrmhthegreat/yaml-gen/pkg/modules"
 )
 
 // PathsInfo mirrors config['paths'] from share_paths.resolve_paths.
@@ -283,7 +283,7 @@ func (g *Generator) resolveUserIDType() UserIDTypeInfo {
 			IsZeroExpr: `userID == ""`,
 			LocalsCall: localsCall,
 			IsNumeric:  false, PKType: pk,
-			SQLType:    g.userPKSQLType(),
+			SQLType: g.userPKSQLType(),
 		}
 	}
 	switch fw {
@@ -299,7 +299,7 @@ func (g *Generator) resolveUserIDType() UserIDTypeInfo {
 		IsZeroExpr: "userID <= 0",
 		LocalsCall: localsCall,
 		IsNumeric:  true, PKType: pk,
-		SQLType:    "bigint",
+		SQLType: "bigint",
 	}
 }
 
