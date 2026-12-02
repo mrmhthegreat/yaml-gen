@@ -4,6 +4,11 @@
 validation (`yaml-gen --list-modules` prints them). In the bundled file, comments mark each key:
 `[C]` compulsory, `[O]` optional, `[D: …]` the default used when omitted.
 
+!!! tip "Every option, always up to date"
+    The [interactive configuration reference](../reference/) lists **every** option of every module with its
+    type, default, choices and whether it is required. It is generated from the annotated `m.yaml`, so it cannot
+    fall behind the code. Use its search box to find an option by name or description.
+
 ## Sections
 
 | Section | Purpose |

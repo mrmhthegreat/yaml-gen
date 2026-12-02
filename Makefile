@@ -1,7 +1,12 @@
-.PHONY: test test-short lint build run validate tidy clean zip docs docs-serve
+.PHONY: reference test test-short lint build run validate tidy clean zip docs docs-serve
 
 GO ?= go
 CONFIG ?= m.yaml
+
+# Regenerate the configuration reference (web/docs.html) from m.yaml.
+# A test fails when it is stale, so run this after editing m.yaml.
+reference:
+	go run ./cmd/refgen
 
 docs:
 	$(GO) run ./cmd/docs

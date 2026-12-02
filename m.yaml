@@ -2742,7 +2742,11 @@ sse:
 # Disabled → every page is emitted with robots=noindex,nofollow.
 # ======================================================================
 seo:
+  # [OPTIONAL] Feature toggle. When false every page is emitted as noindex,nofollow.
+  # Choices: true, false
+  # Codebase Default: False
   enabled: true
+  # [OPTIONAL] Site name shown in og:site_name and the default title.
   site_name: "My App"
   base_url: "https://example.com"          # [O] enables canonical + og:url + absolute image URLs
   default_title: "My App — build faster"   # [O] used when a page gives no title
