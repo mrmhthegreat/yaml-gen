@@ -1,0 +1,18 @@
+{{- /* Superadmin partial — overlay (the dimmed background shown when the
+   sidebar is open on mobile). Sub-template name: superadmin/partials/overlay
+   (referenced by html/email/admin.html + html/rbac/admin.html via
+   {{template "superadmin/partials/overlay"}}).
+
+   Emitted ONCE under html/templates/superadmin/partials/overlay.html as a
+   write-once file (user can hand-edit after first generation).
+
+   This stub mirrors html/templates/dashboard/overlay.html — same Alpine.js
+   binding (sidebarToggle) + same z-index + same gray overlay. The user can
+   hand-edit if they want a different overlay style.
+
+   Runtime context: none (the parent page exposes the `sidebarToggle`
+   Alpine.js state on its x-data root).
+*/ -}}
+{{ define "superadmin/partials/overlay" }}
+<div @click="sidebarToggle = false" :class="sidebarToggle ? 'block lg:hidden' : 'hidden'" class="fixed w-full h-screen z-9 bg-gray-900/50"></div>
+{{ end }}

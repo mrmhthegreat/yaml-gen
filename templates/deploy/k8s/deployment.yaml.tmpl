@@ -1,0 +1,68 @@
+{{- $app := .App -}}
+{{- $k := .K8s -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $app.Name }}
+  namespace: {{ $app.Namespace }}
+  labels:
+    app: {{ $app.Name }}
+spec:
+{{- if not (and $k.HPA $k.HPA.Enabled) }}
+  replicas: {{ $k.Replicas }}
+{{- end }}
+  selector:
+    matchLabels:
+      app: {{ $app.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ $app.Name }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: {{ $app.Image }}
+          imagePullPolicy: {{ $app.PullPolicy }}
+          ports:
+            - containerPort: {{ $app.Port }}
+          envFrom:
+            - configMapRef:
+                name: {{ $app.Name }}-config
+            - secretRef:
+                name: {{ $app.Name }}-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            {{- if $k.Security }}
+            readOnlyRootFilesystem: {{ $k.Security.ReadOnlyRootFS }}
+            {{- else }}
+            readOnlyRootFilesystem: false
+            {{- end }}
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              memory: "{{ if and $k.Resources $k.Resources.Requests }}{{ $k.Resources.Requests.Memory }}{{ else }}128Mi{{ end }}"
+              cpu: "{{ if and $k.Resources $k.Resources.Requests }}{{ $k.Resources.Requests.CPU }}{{ else }}100m{{ end }}"
+            limits:
+              memory: "{{ if and $k.Resources $k.Resources.Limits }}{{ $k.Resources.Limits.Memory }}{{ else }}512Mi{{ end }}"
+              cpu: "{{ if and $k.Resources $k.Resources.Limits }}{{ $k.Resources.Limits.CPU }}{{ else }}500m{{ end }}"
+{{- if $app.Health.Enabled }}
+          livenessProbe:
+            httpGet:
+              path: {{ $app.Health.LivePath }}
+              port: {{ $app.Port }}
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: {{ $app.Health.ReadyPath }}
+              port: {{ $app.Port }}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+{{- end }}

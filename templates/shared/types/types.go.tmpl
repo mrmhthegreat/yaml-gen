@@ -1,0 +1,116 @@
+package types
+
+import (
+	"database/sql/driver"
+	"encoding/json"
+	"fmt"
+)
+
+{{ range $enum := .Enums -}}
+// {{ $enum.Name }} is a string enum.
+type {{ $enum.Name }} string
+
+const (
+{{- range $v := $enum.Values }}
+	{{ $enum.Name }}{{ pascal_case $v }} {{ $enum.Name }} = {{ printf "%q" $v }}
+{{- end }}
+)
+
+func (e {{ $enum.Name }}) String() string { return string(e) }
+
+// IsValid reports whether e is a declared {{ $enum.Name }} value.
+func (e {{ $enum.Name }}) IsValid() bool {
+	switch e {
+	case {{ range $i, $v := $enum.Values }}{{ if $i }}, {{ end }}{{ $enum.Name }}{{ pascal_case $v }}{{ end }}:
+		return true
+	}
+	return false
+}
+
+// {{ $enum.Name }}Values returns every declared {{ $enum.Name }} value.
+func {{ $enum.Name }}Values() []{{ $enum.Name }} {
+	return []{{ $enum.Name }}{ {{ range $v := $enum.Values }}{{ $enum.Name }}{{ pascal_case $v }}, {{ end }} }
+}
+
+{{ end -}}
+
+{{ range $struct := .Structs -}}
+// {{ $struct.Name }} is serialised as JSON (stored as a JSONB column).
+type {{ $struct.Name }} struct {
+{{- range $f := $struct.Fields }}
+	{{- $fname := index $f "name" }}
+	{{- $ftype := index $f "type" }}
+	{{- $fjson := index $f "json" }}
+	{{ pascal_case $fname }} {{ $ftype }} `json:"{{ if $fjson }}{{ $fjson }}{{ else }}{{ snake_case $fname }}{{ end }}"`
+{{- end }}
+}
+
+// Value implements driver.Valuer (stored as jsonb).
+func (x {{ $struct.Name }}) Value() (driver.Value, error) {
+	b, err := json.Marshal(x)
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
+}
+
+// Scan implements sql.Scanner.
+func (x *{{ $struct.Name }}) Scan(value interface{}) error {
+	var b []byte
+	switch v := value.(type) {
+	case nil:
+		*x = {{ $struct.Name }}{}
+		return nil
+	case []byte:
+		b = v
+	case string:
+		b = []byte(v)
+	default:
+		return fmt.Errorf("{{ $struct.Name }}: cannot scan %T", value)
+	}
+	if len(b) == 0 {
+		*x = {{ $struct.Name }}{}
+		return nil
+	}
+	return json.Unmarshal(b, x)
+}
+
+{{ if $struct.IsList -}}
+// {{ $struct.Name }}List is a JSONB array of {{ $struct.Name }}.
+type {{ $struct.Name }}List []{{ $struct.Name }}
+
+// Value implements driver.Valuer (stored as jsonb).
+func (x {{ $struct.Name }}List) Value() (driver.Value, error) {
+	if x == nil {
+		return "[]", nil
+	}
+	b, err := json.Marshal(x)
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
+}
+
+// Scan implements sql.Scanner.
+func (x *{{ $struct.Name }}List) Scan(value interface{}) error {
+	var b []byte
+	switch v := value.(type) {
+	case nil:
+		*x = {{ $struct.Name }}List{}
+		return nil
+	case []byte:
+		b = v
+	case string:
+		b = []byte(v)
+	default:
+		return fmt.Errorf("{{ $struct.Name }}List: cannot scan %T", value)
+	}
+	if len(b) == 0 {
+		*x = {{ $struct.Name }}List{}
+		return nil
+	}
+	return json.Unmarshal(b, x)
+}
+
+{{ end -}}
+{{ end -}}

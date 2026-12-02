@@ -1,0 +1,238 @@
+
+{{- $ctx := . -}}
+{{- $cfg := .Config -}}
+{{- $auth := .Auth -}}
+{{- $mw := .Middleware -}}
+{{- $webAuthMW := $mw.WebAuth -}}
+{{- $session := .Session -}}
+{{- $i18n := .I18N -}}
+{{- $rbac := .RBAC -}}
+{{- $obs := .Observability -}}
+{{- $paths := .Paths -}}
+{{- $apiAuth := $mw.APIAuth -}}
+
+package middleware
+
+import (
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gin-contrib/cors"
+{{- if $mw.Compression.Enabled}}
+	"github.com/gin-contrib/gzip"
+{{- end}}
+{{- if or $webAuthMW.Enabled $session.Enabled}}
+	"github.com/gin-contrib/sessions"
+	"github.com/gin-contrib/sessions/cookie"
+{{- end}}
+{{- if $mw.CSRF.Enabled}}
+	"github.com/gin-contrib/sessions"
+{{- end}}
+{{- if $mw.RateLimit.Enabled}}
+	"github.com/gin-contrib/limiter"
+	"golang.org/x/time/rate"
+{{- end}}
+	"github.com/gin-gonic/gin"
+	"github.com/spf13/viper"
+
+	"{{ $paths.Config }}"
+	errorspkg "{{ $cfg.Project.Module }}/pkg/errors"
+	utilspkg "{{ $cfg.Project.Module }}/pkg/utils"
+{{- if $obs.Enabled}}
+	"{{ $paths.RBAC }}"
+{{- end}}
+{{- if .RBACEnabled}}
+	rbacpkg "{{ $paths.RBAC }}"
+{{- end}}
+)
+
+// ── Globals ────────────────────────────────────────────────────────────────
+
+{{- if .RBACEnabled}}
+var RBACService *rbacpkg.RBACService
+{{- end}}
+
+// SetupGlobalMiddleware configures the global middleware stack: recovery,
+// logger, CORS, compression, request-id (and maintenance when enabled).
+func SetupGlobalMiddleware(app *gin.Engine) {
+	// 1. Recovery (gin built-in).
+	app.Use(gin.Recovery())
+
+	// 2. Logger (gin built-in).
+	app.Use(gin.Logger())
+
+{{- if $mw.CORS.Enabled}}
+	// 3. CORS (gin-contrib/cors).
+	// AllowOrigins / AllowHeaders / AllowMethods are []string in gin-contrib/cors
+	// (same as Fiber v3 — no comma-separated string).
+	app.Use(cors.New(cors.Config{
+		AllowOrigins:     strings.Split("{{ or2 $mw.CORS.AllowOrigins "*"}}", ","),
+		AllowHeaders:     strings.Split("{{ or2 $mw.CORS.AllowHeaders "Origin, Content-Type, Accept, Authorization, Accept-Language"}}", ","),
+		AllowMethods:     strings.Split("{{ or2 $mw.CORS.AllowMethods "GET, POST, PUT, DELETE, OPTIONS"}}", ","),
+		AllowCredentials: {{if $mw.CORS.AllowCredentials}}true{{else}}false{{end}},
+	}))
+{{- end}}
+
+{{- if $mw.Compression.Enabled}}
+	// 4. Compression (gin-contrib/gzip).
+	app.Use(gzip.Gzip(gzip.{{ default (go_field (or2 $mw.Compression.Level "BestSpeed")) "BestSpeed"}}, gzip.WithExcludedPaths([]string{"/api/webhook"})))
+{{- end}}
+
+{{- if $mw.Maintenance.Enabled}}
+	// 5. Maintenance mode (custom middleware).
+	app.Use(MaintenanceMiddleware())
+{{- end}}
+}
+
+{{- if $mw.Maintenance.Enabled}}
+
+// MaintenanceMiddleware — gin variant. Checks MAINTENANCE_MODE env var;
+// redirects to the configured redirect path when "true".
+func MaintenanceMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if viper.GetString("{{ or2 $mw.Maintenance.ModeKeyEnv "MAINTENANCE_MODE"}}") == "true" {
+			if isAPIRequest(c) {
+				c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
+					"error": "service_under_maintenance",
+				})
+				return
+			}
+			c.Redirect(http.StatusFound, "{{ or2 $mw.Maintenance.RedirectPath "/under-maintenance"}}")
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
+func isAPIRequest(c *gin.Context) bool {
+	return strings.HasPrefix(c.Request.URL.Path, "/api/")
+}
+{{- end}}
+
+{{- if or $webAuthMW.Enabled $session.Enabled}}
+
+// SetupWebMiddleware configures the web (server-rendered) middleware
+// stack: session + CSRF + (optional) i18n. Called from routes.go when
+// template_engine.enabled = true.
+func SetupWebMiddleware(web *gin.RouterGroup, cfg *config.Config) {
+{{- if $session.Enabled}}
+	// Session middleware (gin-contrib/sessions with cookie store).
+	// The session ID is read from the "session_id" cookie by default.
+	web.Use(sessions.Sessions("session_id", cookie.NewStore(
+		[]byte(viper.GetString("{{ $session.SecretKeyEnv}}")),
+	)))
+{{- end}}
+{{- if $mw.CSRF.Enabled}}
+	web.Use(CSRFMiddleware())
+{{- end}}
+{{- if $mw.Maintenance.Enabled}}
+	web.Use(MaintenanceMiddleware())
+{{- end}}
+}
+{{- end}}
+
+{{- if $mw.CSRF.Enabled}}
+
+// ── CSRF PROTECTION ──────────────────────────────────────────────────────
+// GetCSRFToken(c) returns the cookie value (sets a fresh cookie when none
+// exists). CSRFMiddleware compares the header token against the cookie
+// token for POST/PUT/PATCH/DELETE; mismatch → 403.
+func CSRFMiddleware() gin.HandlerFunc {
+	cookieName := "{{ or2 $mw.CSRF.CookieName "csrf_"}}"
+	headerName := "{{ or2 $mw.CSRF.Header "X-CSRFToken"}}"
+	return func(c *gin.Context) {
+		// Always set the CSRF cookie so the frontend can read + resend.
+		cookieVal, err := c.Cookie(cookieName)
+		if err != nil || cookieVal == "" {
+			cookieVal = generateCSRFToken()
+			c.SetCookie(cookieName, cookieVal, int((30 * time.Minute).Seconds()), "/", "", false, true)
+		}
+		c.Set("csrf_token", cookieVal)
+
+		// Skip check for safe methods.
+		method := c.Request.Method
+		if method == "GET" || method == "HEAD" || method == "OPTIONS" {
+			c.Next()
+			return
+		}
+
+		// Compare header against cookie (Double-Submit-Cookie pattern).
+		headerToken := c.GetHeader(headerName)
+		if headerToken == "" || headerToken != cookieVal {
+			errorspkg.SendError(c, http.StatusForbidden, "invalid_csrf_token")
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
+// generateCSRFToken returns a 32-char base62 token. (Use crypto/rand for
+// production — this is a minimal implementation.)
+func generateCSRFToken() string {
+	const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	b := make([]byte, 32)
+	for i := range b {
+		b[i] = chars[i%len(chars)]
+	}
+	return string(b)
+}
+
+// GetCSRFToken retrieves the CSRF token from the gin context — the handler
+// can render it into the HTML form.
+func GetCSRFToken(c *gin.Context) string {
+	if v, ok := c.Get("csrf_token"); ok {
+		if s, ok := v.(string); ok {
+			return s
+		}
+	}
+	return ""
+}
+{{- end}}
+
+{{- if .RBACEnabled}}
+
+// ── RBAC (stub — to be ported) ────────────────────────────────────────────
+
+// RequireRole returns a gin.HandlerFunc that aborts with 403 when the
+// authenticated user (set by auth middleware into c.MustGet("role"))
+// doesn't have the required role.
+func RequireRole(required string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		role := utilspkg.Locals[string](c, "role")
+		if role == "" {
+			c.Redirect(http.StatusFound, "/login")
+			c.Abort()
+			return
+		}
+		if role != required && role != "super_admin" {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "insufficient_permissions"})
+			return
+		}
+		c.Next()
+	}
+}
+{{- end}}
+
+
+
+// ── Helmet-equivalent (security headers) ──────────────────────────────────
+{{- if $obs.Enabled}}
+{{- if $obs.Helmet.Enabled}}
+
+func SecurityHeadersMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Strict-Transport-Security", fmt.Sprintf("max-age=%d", {{ $obs.Helmet.HSTSMaxAge}}))
+		c.Header("Cross-Origin-Resource-Policy", "{{ $obs.Helmet.CrossOriginResourcePolicy}}")
+{{- if $obs.Helmet.ContentSecurityPolicy}}
+		c.Header("Content-Security-Policy", "{{ $obs.Helmet.ContentSecurityPolicy}}")
+{{- end}}
+		c.Next()
+	}
+}
+{{- end}}
+{{- end}}

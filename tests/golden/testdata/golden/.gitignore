@@ -1,0 +1,9 @@
+# Running any go command inside one of these workspace trees (e.g.
+# `go build ./...` to eyeball a golden) records dependency hashes into
+# go.work.sum next to the generated go.work; `go mod tidy` additionally
+# writes per-module go.sum files. Their content depends on the local
+# module cache and Go version — machine-local artifacts, never goldens.
+# tests/golden filters them out of the diff as well, so even a
+# force-added copy cannot break CI.
+go.work.sum
+go.sum

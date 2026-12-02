@@ -1,0 +1,60 @@
+{{- $T := .NotificationTable -}}
+{{- $uid := .UserIDType -}}
+{{- $uidSQL := "bigint" -}}
+{{- $uidSQL = $uid.SQLType -}}
+{{- $live := "" -}}
+{{- if $T.SoftDeleteEnabled }}{{- $live = " AND deleted_at IS NULL" -}}{{- end -}}
+
+-- name: GetNotification :one
+SELECT * FROM notifications
+WHERE id = sqlc.arg('id')::bigint{{ $live }};
+
+-- name: ListNotifications :many
+SELECT * FROM notifications
+WHERE user_id = sqlc.arg('user_id')::{{ $uidSQL }}{{ $live }}
+ORDER BY created_at DESC
+LIMIT sqlc.arg('lim')::integer OFFSET sqlc.arg('off')::integer;
+
+-- name: CountNotifications :one
+SELECT count(*) FROM notifications
+WHERE user_id = sqlc.arg('user_id')::{{ $uidSQL }}{{ $live }};
+
+-- name: CountUnreadNotifications :one
+SELECT count(*) FROM notifications
+WHERE user_id = sqlc.arg('user_id')::{{ $uidSQL }} AND is_read = false{{ $live }};
+
+-- name: CreateNotification :one
+INSERT INTO notifications ({{ range $i, $c := $T.InsertColumns }}{{- if $i }}, {{- end }}{{ $c.ColumnQ }}{{- end }})
+VALUES ({{ range $i, $c := $T.InsertColumns }}{{- if $i }}, {{- end }}sqlc.arg('{{ $c.Column }}'){{- end }})
+RETURNING *;
+
+-- name: MarkNotificationRead :one
+UPDATE notifications SET is_read = true, updated_at = now()
+WHERE id = sqlc.arg('id')::bigint AND user_id = sqlc.arg('user_id')::{{ $uidSQL }}{{ $live }}
+RETURNING *;
+
+-- name: MarkAllNotificationsRead :exec
+UPDATE notifications SET is_read = true, updated_at = now()
+WHERE user_id = sqlc.arg('user_id')::{{ $uidSQL }} AND is_read = false{{ $live }};
+
+-- name: BulkMarkNotificationsRead :exec
+UPDATE notifications SET is_read = true, updated_at = now()
+WHERE user_id = sqlc.arg('user_id')::{{ $uidSQL }} AND id = ANY(sqlc.arg('ids')::bigint[]){{ $live }};
+
+-- name: DeleteNotification :exec
+{{- if $T.SoftDeleteEnabled }}
+UPDATE notifications SET deleted_at = now()
+WHERE id = sqlc.arg('id')::bigint AND user_id = sqlc.arg('user_id')::{{ $uidSQL }};
+{{- else }}
+DELETE FROM notifications
+WHERE id = sqlc.arg('id')::bigint AND user_id = sqlc.arg('user_id')::{{ $uidSQL }};
+{{- end }}
+
+-- name: DeleteAllNotifications :exec
+{{- if $T.SoftDeleteEnabled }}
+UPDATE notifications SET deleted_at = now()
+WHERE id = ANY(sqlc.arg('ids')::bigint[]) AND user_id = sqlc.arg('user_id')::{{ $uidSQL }};
+{{- else }}
+DELETE FROM notifications
+WHERE id = ANY(sqlc.arg('ids')::bigint[]) AND user_id = sqlc.arg('user_id')::{{ $uidSQL }};
+{{- end }}

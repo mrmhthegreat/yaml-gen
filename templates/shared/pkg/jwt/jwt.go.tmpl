@@ -1,0 +1,508 @@
+{{- $ctx := . -}}
+{{- $apiAuth := .Middleware.APIAuth -}}
+{{- $auth := .Auth -}}
+{{- $rbac := .RBAC -}}
+{{- $uid := .UserIDType -}}
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+{{- $googleEnabled := false -}}
+{{- $facebookEnabled := false -}}
+{{- range $name, $p := $auth.SocialAuth -}}
+{{- if and $p.Enabled (eq $name "google") }}{{- $googleEnabled = true -}}{{- end -}}
+{{- if and $p.Enabled (eq $name "facebook") }}{{- $facebookEnabled = true -}}{{- end -}}
+{{- end }}
+
+package jwt
+
+import (
+        "errors"
+        "strings"
+        "time"
+
+        exjwtpkg "github.com/golang-jwt/jwt/v5"
+        "github.com/spf13/viper"
+{{- if .NeedsRSA }}
+        "crypto/rsa"
+{{- end }}
+{{- if .NeedsECDSA }}
+        "crypto/ecdsa"
+{{- end }}
+{{- if or .NeedsRSA .NeedsECDSA }}
+        "crypto/x509"
+        "encoding/pem"
+{{- end }}
+)
+
+{{- /* ════════════════════════ MACROS ════════════════════════ */ -}}
+{{- /*
+        select_signing_method — emits `token = exjwtpkg.NewWithClaims(SigningMethodX, claims)`
+        for the given algorithm. Defaults to HS256 when unknown.
+*/ -}}
+{{- define "select_signing_method" -}}
+{{- $alg := .alg -}}
+{{- if eq $alg "HS384" }}
+        token = exjwtpkg.NewWithClaims(exjwtpkg.SigningMethodHS384, claims)
+{{- else if eq $alg "HS512" }}
+        token = exjwtpkg.NewWithClaims(exjwtpkg.SigningMethodHS512, claims)
+{{- else if eq $alg "RS256" }}
+        token = exjwtpkg.NewWithClaims(exjwtpkg.SigningMethodRS256, claims)
+{{- else if eq $alg "RS384" }}
+        token = exjwtpkg.NewWithClaims(exjwtpkg.SigningMethodRS384, claims)
+{{- else if eq $alg "RS512" }}
+        token = exjwtpkg.NewWithClaims(exjwtpkg.SigningMethodRS512, claims)
+{{- else if eq $alg "ES256" }}
+        token = exjwtpkg.NewWithClaims(exjwtpkg.SigningMethodES256, claims)
+{{- else if eq $alg "ES384" }}
+        token = exjwtpkg.NewWithClaims(exjwtpkg.SigningMethodES384, claims)
+{{- else if eq $alg "ES512" }}
+        token = exjwtpkg.NewWithClaims(exjwtpkg.SigningMethodES512, claims)
+{{- else }}
+        token = exjwtpkg.NewWithClaims(exjwtpkg.SigningMethodHS256, claims)
+{{- end }}
+{{- end -}}
+
+{{- /*
+        sign_and_return — emits the actual signing call. Picks the right secret-key
+        resolution based on the algorithm family (HMAC = []byte; RSA = parsed
+        PKCS1/PKCS8 RSA private key; ECDSA = parsed ECDSA private key).
+*/ -}}
+{{- define "sign_and_return" -}}
+{{- $alg := .alg -}}
+{{- $secret := .secret_key -}}
+{{- if or (or (eq $alg "HS256") (eq $alg "HS384")) (eq $alg "HS512") }}
+        return token.SignedString([]byte(viper.GetString("{{ $secret }}")))
+{{- else if or (or (eq $alg "RS256") (eq $alg "RS384")) (eq $alg "RS512") }}
+        block, _ := pem.Decode([]byte(viper.GetString("{{ $secret }}")))
+        if block == nil {
+                return "", errors.New("failed to decode PEM")
+        }
+        priv, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+        if err != nil {
+                priv2, err2 := x509.ParsePKCS8PrivateKey(block.Bytes)
+                if err2 != nil {
+                        return "", err2
+                }
+                var ok bool
+                priv, ok = priv2.(*rsa.PrivateKey)
+                if !ok {
+                        return "", errors.New("not RSA private key")
+                }
+        }
+        return token.SignedString(priv)
+{{- else if or (or (eq $alg "ES256") (eq $alg "ES384")) (eq $alg "ES512") }}
+        block, _ := pem.Decode([]byte(viper.GetString("{{ $secret }}")))
+        if block == nil {
+                return "", errors.New("failed to decode PEM")
+        }
+        priv, err := x509.ParseECPrivateKey(block.Bytes)
+        if err != nil {
+                priv2, err2 := x509.ParsePKCS8PrivateKey(block.Bytes)
+                if err2 != nil {
+                        return "", err2
+                }
+                var ok bool
+                priv, ok = priv2.(*ecdsa.PrivateKey)
+                if !ok {
+                        return "", errors.New("not ECDSA private key")
+                }
+        }
+        return token.SignedString(priv)
+{{- else }}
+        return token.SignedString([]byte(viper.GetString("{{ $secret }}")))
+{{- end }}
+{{- end -}}
+
+{{- /*
+        resolve_verify_key — emits the verify-key resolution code used inside
+        exjwtpkg.Parse's callback. Returns the right key type for the algorithm.
+*/ -}}
+{{- define "resolve_verify_key" -}}
+{{- $alg := .alg -}}
+{{- $secret := .secret_key -}}
+{{- if or (or (eq $alg "HS256") (eq $alg "HS384")) (eq $alg "HS512") }}
+        if _, ok := token.Method.(*exjwtpkg.SigningMethodHMAC); !ok || token.Method.Alg() != "{{ $alg }}" {
+                return nil, errors.New("unexpected signing method")
+        }
+        return []byte(viper.GetString("{{ $secret }}")), nil
+{{- else if or (or (eq $alg "RS256") (eq $alg "RS384")) (eq $alg "RS512") }}
+        if _, ok := token.Method.(*exjwtpkg.SigningMethodRSA); !ok || token.Method.Alg() != "{{ $alg }}" {
+                return nil, errors.New("unexpected signing method")
+        }
+        block, _ := pem.Decode([]byte(viper.GetString("{{ $secret }}")))
+        if block == nil {
+                return nil, errors.New("failed to decode PEM")
+        }
+        pub, err := x509.ParsePKIXPublicKey(block.Bytes)
+        if err != nil {
+                return nil, err
+        }
+        rsaKey, ok := pub.(*rsa.PublicKey)
+        if !ok {
+                return nil, errors.New("not RSA public key")
+        }
+        return rsaKey, nil
+{{- else if or (or (eq $alg "ES256") (eq $alg "ES384")) (eq $alg "ES512") }}
+        if _, ok := token.Method.(*exjwtpkg.SigningMethodECDSA); !ok || token.Method.Alg() != "{{ $alg }}" {
+                return nil, errors.New("unexpected signing method")
+        }
+        block, _ := pem.Decode([]byte(viper.GetString("{{ $secret }}")))
+        if block == nil {
+                return nil, errors.New("failed to decode PEM")
+        }
+        pub, err := x509.ParsePKIXPublicKey(block.Bytes)
+        if err != nil {
+                return nil, err
+        }
+        ecdsaKey, ok := pub.(*ecdsa.PublicKey)
+        if !ok {
+                return nil, errors.New("not ECDSA public key")
+        }
+        return ecdsaKey, nil
+{{- else }}
+        if _, ok := token.Method.(*exjwtpkg.SigningMethodHMAC); !ok || token.Method.Alg() != "HS256" {
+                return nil, errors.New("unexpected signing method")
+        }
+        return []byte(viper.GetString("{{ $secret }}")), nil
+{{- end }}
+{{- end -}}
+
+{{- /* ════════════════════════ AUTH-JWT BLOCK ════════════════════════ */ -}}
+{{- if .AuthJWTEnabled }}
+{{- $alg := upper (or2 $apiAuth.Algorithm "HS256") -}}
+{{- $secretKey := or2 $apiAuth.SecretKeyEnv "JWT_SECRET" -}}
+{{- $authScheme := or2 $apiAuth.Scheme "Bearer" -}}
+{{- $expiryHours := $apiAuth.ExpiryHours -}}
+{{- if lt $expiryHours 1 }}{{- $expiryHours = 24 -}}{{- end }}
+
+// TokenPayload defines the data embedded in the JWT
+type TokenPayload struct {
+        UserID {{ $uid.GoType }} `json:"user_id"`
+{{- if or $auth.EmailPassword.Enabled (or $googleEnabled $facebookEnabled) }}
+        Email    string `json:"email,omitempty"`
+{{- end }}
+{{- if and $rbac $rbac.Enabled }}
+        Role     string `json:"role,omitempty"`
+{{- end }}
+{{- if $auth.EmailVerification.Enabled }}
+        Verified bool   `json:"verified,omitempty"`
+{{- end }}
+{{- range $apiAuth.Claims }}
+{{- if not (or (or (eq .Name "user_id") (eq .Name "email")) (or (eq .Name "role") (eq .Name "verified"))) }}
+        {{ go_field .Name }} {{ .Type }} `json:"{{ .Name }}"`
+{{- end }}
+{{- end }}
+}
+
+// GenerateJWT generates a JWT token for a user with dynamic configuration
+func GenerateJWT(payload TokenPayload) (string, error) {
+        claims := exjwtpkg.MapClaims{
+                "user_id":  payload.UserID,
+{{- if or $auth.EmailPassword.Enabled (or $googleEnabled $facebookEnabled) }}
+                "email":    payload.Email,
+{{- end }}
+{{- if and $rbac $rbac.Enabled }}
+                "role":     payload.Role,
+{{- end }}
+{{- if $auth.EmailVerification.Enabled }}
+                "verified": payload.Verified,
+{{- end }}
+{{- range $apiAuth.Claims }}
+{{- if not (or (or (eq .Name "user_id") (eq .Name "email")) (or (eq .Name "role") (eq .Name "verified"))) }}
+                "{{ .Name }}": payload.{{ go_field .Name }},
+{{- end }}
+{{- end }}
+                "exp": time.Now().Add(time.Hour * {{ $expiryHours }}).Unix(),
+                "iat": time.Now().Unix(),
+        }
+
+        var token *exjwtpkg.Token
+        {{- template "select_signing_method" (dict "alg" $alg) }}
+        {{- template "sign_and_return" (dict "alg" $alg "secret_key" $secretKey) }}
+}
+
+{{- if $apiAuth.RefreshToken.Enabled }}
+{{- $refreshExpiry := or2 $apiAuth.RefreshToken.Expiry "168h" }}
+
+// GenerateRefreshJWT generates a refresh JWT token with dynamic configuration
+func GenerateRefreshJWT(payload TokenPayload) (string, error) {
+        expiry, _ := time.ParseDuration("{{ $refreshExpiry }}")
+
+        claims := exjwtpkg.MapClaims{
+                "user_id":  payload.UserID,
+{{- if or $auth.EmailPassword.Enabled (or $googleEnabled $facebookEnabled) }}
+                "email":    payload.Email,
+{{- end }}
+{{- if and $rbac $rbac.Enabled }}
+                "role":     payload.Role,
+{{- end }}
+{{- if $auth.EmailVerification.Enabled }}
+                "verified": payload.Verified,
+{{- end }}
+{{- range $apiAuth.Claims }}
+{{- if not (or (or (eq .Name "user_id") (eq .Name "email")) (or (eq .Name "role") (eq .Name "verified"))) }}
+                "{{ .Name }}": payload.{{ go_field .Name }},
+{{- end }}
+{{- end }}
+                "exp":  time.Now().Add(expiry).Unix(),
+                "iat":  time.Now().Unix(),
+                "type": "refresh",
+        }
+
+        var token *exjwtpkg.Token
+        {{- template "select_signing_method" (dict "alg" $alg) }}
+        {{- template "sign_and_return" (dict "alg" $alg "secret_key" $secretKey) }}
+}
+{{- end }}
+
+// ValidateToken validates an access token and returns the parsed payload.
+// It strips the "Bearer " prefix if present.
+func ValidateToken(authHeader string) (*TokenPayload, error) {
+        tokenString := strings.TrimPrefix(authHeader, "{{ $authScheme }} ")
+
+        token, err := exjwtpkg.Parse(tokenString, func(token *exjwtpkg.Token) (interface{}, error) {
+                {{- template "resolve_verify_key" (dict "alg" $alg "secret_key" $secretKey) }}
+        })
+        if err != nil {
+                return nil, err
+        }
+        if !token.Valid {
+                return nil, errors.New("invalid token")
+        }
+        mapClaims, ok := token.Claims.(exjwtpkg.MapClaims)
+        if !ok {
+                return nil, errors.New("invalid claims format")
+        }
+
+        // Build TokenPayload from claims
+        payload := &TokenPayload{}
+
+        // user_id (required)
+        if v, ok := mapClaims["user_id"]; ok {
+                if f, ok := v.({{ $uid.GoType }}); ok {
+                        payload.UserID = {{ $uid.GoType }}(f)
+                }
+        } else {
+                return nil, errors.New("missing user_id claim")
+        }
+
+{{- if or $auth.EmailPassword.Enabled (or $googleEnabled $facebookEnabled) }}
+        // email
+        if v, ok := mapClaims["email"]; ok {
+                if s, ok := v.(string); ok {
+                        payload.Email = s
+                }
+        }
+{{- end }}
+
+{{- if and $rbac $rbac.Enabled }}
+        // role
+        if v, ok := mapClaims["role"]; ok {
+                if s, ok := v.(string); ok {
+                        payload.Role = s
+                }
+        }
+{{- end }}
+
+{{- if $auth.EmailVerification.Enabled }}
+        // verified
+        if v, ok := mapClaims["verified"]; ok {
+                if b, ok := v.(bool); ok {
+                        payload.Verified = b
+                }
+        }
+{{- end }}
+
+        // Dynamic claims from config
+{{- range $apiAuth.Claims }}
+{{- if not (or (or (eq .Name "user_id") (eq .Name "email")) (or (eq .Name "role") (eq .Name "verified"))) }}
+{{- $fieldName := go_field .Name }}
+        if v, ok := mapClaims["{{ .Name }}"]; ok {
+{{- if eq .Type "uint" }}
+                if f, ok := v.(float64); ok {
+                        payload.{{ $fieldName }} = uint(f)
+                }
+{{- else if eq .Type "int" }}
+                if f, ok := v.(float64); ok {
+                        payload.{{ $fieldName }} = int(f)
+                }
+{{- else if eq .Type "int64" }}
+                if f, ok := v.(float64); ok {
+                        payload.{{ $fieldName }} = int64(f)
+                }
+{{- else if eq .Type "float64" }}
+                if f, ok := v.(float64); ok {
+                        payload.{{ $fieldName }} = f
+                }
+{{- else if eq .Type "bool" }}
+                if b, ok := v.(bool); ok {
+                        payload.{{ $fieldName }} = b
+                }
+{{- else if eq .Type "*string" }}
+                if s, ok := v.(string); ok {
+                        payload.{{ $fieldName }} = &s
+                }
+{{- else if eq .Type "[]string" }}
+                if arr, ok := v.([]interface{}); ok {
+                        for _, item := range arr {
+                                if s, ok := item.(string); ok {
+                                        payload.{{ $fieldName }} = append(payload.{{ $fieldName }}, s)
+                                }
+                        }
+                }
+{{- else }}
+                if s, ok := v.(string); ok {
+                        payload.{{ $fieldName }} = s
+                }
+{{- end }}
+        }
+{{- end }}
+{{- end }}
+
+        return payload, nil
+}
+
+{{- if $apiAuth.RefreshToken.Enabled }}
+// ValidateRefreshToken validates a refresh token and returns claims
+func ValidateRefreshToken(authHeader string) (exjwtpkg.MapClaims, error) {
+        tokenString := strings.TrimPrefix(authHeader, "{{ $authScheme }} ")
+
+        token, err := exjwtpkg.Parse(tokenString, func(token *exjwtpkg.Token) (interface{}, error) {
+                {{- template "resolve_verify_key" (dict "alg" $alg "secret_key" $secretKey) }}
+        })
+        if err != nil {
+                return nil, err
+        }
+        if claims, ok := token.Claims.(exjwtpkg.MapClaims); ok && token.Valid {
+                if refreshType, ok := claims["type"].(string); !ok || refreshType != "refresh" {
+                        return nil, errors.New("invalid token type")
+                }
+                return claims, nil
+        }
+        return nil, errors.New("invalid token")
+}
+{{- end }}
+{{- end }}
+
+{{- /* ════════════════════════ PER-DEF JWT BLOCK ════════════════════════ */ -}}
+{{- if .JWTDefinitions }}
+// ============================================
+// NAMED TOKEN PAYLOADS & VALIDATORS
+// ============================================
+{{ range .JWTDefinitions -}}
+{{- $name := .Name | capitalize -}}
+{{- $secretEnv := or2 .SecretKeyEnv "JWT_SECRET" -}}
+{{- $alg := upper (or2 .Algorithm "HS256") -}}
+{{- $scheme := or2 .Scheme "Bearer" -}}
+{{- $expiryHours := .ExpiryHours -}}
+{{- if lt $expiryHours 1 }}{{- $expiryHours = 24 -}}{{- end }}
+
+// {{ $name }}TokenPayload is the typed payload for {{ .Name }}
+type {{ $name }}TokenPayload struct {
+{{- range .Claims }}
+        {{ go_field .Name }} {{ or2 .Type "string" }} `json:"{{ .Name }}"`
+{{- end }}
+}
+
+// Generate{{ $name }}Token generates a {{ .Name }} JWT
+func Generate{{ $name }}Token(claims exjwtpkg.MapClaims) (string, error) {
+        claims["exp"] = time.Now().Add(time.Hour * {{ $expiryHours }}).Unix()
+        claims["iat"] = time.Now().Unix()
+        claims["token_type"] = "{{ .Name }}"
+
+        var token *exjwtpkg.Token
+        {{- template "select_signing_method" (dict "alg" $alg) }}
+        {{- template "sign_and_return" (dict "alg" $alg "secret_key" $secretEnv) }}
+}
+
+// Validate{{ $name }}Token validates a {{ .Name }} token and returns typed payload
+func Validate{{ $name }}Token(authHeader string) (*{{ $name }}TokenPayload, error) {
+        tokenString := strings.TrimPrefix(authHeader, "{{ $scheme }} ")
+
+        token, err := exjwtpkg.Parse(tokenString, func(token *exjwtpkg.Token) (interface{}, error) {
+                {{- template "resolve_verify_key" (dict "alg" $alg "secret_key" $secretEnv) }}
+        })
+        if err != nil {
+                return nil, err
+        }
+        if !token.Valid {
+                return nil, errors.New("invalid token")
+        }
+        mapClaims, ok := token.Claims.(exjwtpkg.MapClaims)
+        if !ok {
+                return nil, errors.New("invalid claims")
+        }
+
+        payload := &{{ $name }}TokenPayload{}
+
+{{- if not .Claims }}
+        _ = mapClaims
+{{- end }}
+{{- range .Claims }}
+{{- $fieldName := go_field .Name }}
+        // {{ .Name }}
+        if v, ok := mapClaims["{{ .Name }}"]; ok {
+{{- if eq .Type "uint" }}
+                if f, ok := v.(float64); ok {
+                        payload.{{ $fieldName }} = uint(f)
+                }
+{{- else if eq .Type "int" }}
+                if f, ok := v.(float64); ok {
+                        payload.{{ $fieldName }} = int(f)
+                }
+{{- else if eq .Type "int64" }}
+                if f, ok := v.(float64); ok {
+                        payload.{{ $fieldName }} = int64(f)
+                }
+{{- else if eq .Type "float64" }}
+                if f, ok := v.(float64); ok {
+                        payload.{{ $fieldName }} = f
+                }
+{{- else if eq .Type "bool" }}
+                if b, ok := v.(bool); ok {
+                        payload.{{ $fieldName }} = b
+                }
+{{- else if eq .Type "*string" }}
+                if s, ok := v.(string); ok {
+                        payload.{{ $fieldName }} = &s
+                }
+{{- else if eq .Type "[]string" }}
+                if arr, ok := v.([]interface{}); ok {
+                        for _, item := range arr {
+                                if s, ok := item.(string); ok {
+                                        payload.{{ $fieldName }} = append(payload.{{ $fieldName }}, s)
+                                }
+                        }
+                }
+{{- else }}
+                if s, ok := v.(string); ok {
+                        payload.{{ $fieldName }} = s
+                }
+{{- end }}
+{{- if eq (or2 .Source "input") "config" }}
+{{- if eq .Type "string" }}
+                if payload.{{ $fieldName }} != viper.GetString("{{ .ConfigKey }}") {
+                        return nil, errors.New("claim {{ .Name }} does not match config")
+                }
+{{- else if or (or (eq .Type "uint") (eq .Type "int")) (eq .Type "int64") }}
+                if int64(payload.{{ $fieldName }}) != int64(viper.GetInt("{{ .ConfigKey }}")) {
+                        return nil, errors.New("claim {{ .Name }} does not match config")
+                }
+{{- else if eq .Type "bool" }}
+                if payload.{{ $fieldName }} != viper.GetBool("{{ .ConfigKey }}") {
+                        return nil, errors.New("claim {{ .Name }} does not match config")
+                }
+{{- end }}
+{{- end }}
+{{- if .Required }}
+        } else {
+                return nil, errors.New("missing required claim: {{ .Name }}")
+        }
+{{- else }}
+        }
+{{- end }}
+{{- end }}
+
+        return payload, nil
+}
+{{- end }}
+{{- end }}

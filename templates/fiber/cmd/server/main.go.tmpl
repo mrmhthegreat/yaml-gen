@@ -1,0 +1,264 @@
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+{{- $cronEnabled := and $cfg.Cron $cfg.Cron.Enabled -}}
+{{- $paymentEnabled := and $cfg.Payment $cfg.Payment.Enabled -}}
+{{- $staticEnabled := and $cfg.StaticFiles $cfg.StaticFiles.Enabled -}}
+{{- $tmplEnabled := and $cfg.TemplateEngine $cfg.TemplateEngine.Enabled -}}
+{{- $storageEnabled := and $cfg.Storage $cfg.Storage.Enabled -}}
+{{- $redisEnabled := and $cfg.Redis $cfg.Redis.Enabled -}}
+{{- $obsEnabled := and $cfg.Observability $cfg.Observability.Enabled -}}
+{{- $sessionEnabled := and $cfg.Session $cfg.Session.Enabled -}}
+{{- $rbacEnabled := and $cfg.RBAC $cfg.RBAC.Enabled -}}
+{{- $rbacRedis := and $rbacEnabled $redisEnabled (eq $cfg.RBAC.Cache "redis") -}}
+
+package main
+
+import (
+        "context"
+        "log"
+        "os"
+        "os/signal"
+        "strings"
+        "syscall"
+        "time"
+
+        "github.com/bytedance/sonic"
+        "github.com/gofiber/fiber/v3"
+{{- if $staticEnabled }}
+        "github.com/gofiber/fiber/v3/middleware/static"
+{{- end }}
+{{- if $sessionEnabled }}
+        "github.com/gofiber/fiber/v3/middleware/session"
+{{- end }}
+        "github.com/spf13/viper"
+
+        "{{ $paths.Config }}"
+        errorspkg "{{ $cfg.Project.Module }}/pkg/errors"
+        "{{ $cfg.Project.Module }}/internal/api/middleware"
+        "{{ $cfg.Project.Module }}/internal/routes"
+{{- if $rbacEnabled }}
+        rbacpkg "{{ $paths.RBAC }}"
+{{- end }}
+{{- if $storageEnabled }}
+        "{{ $paths.Storage }}"
+{{- end }}
+{{- if $tmplEnabled }}
+        "html/template"
+
+        "github.com/gofiber/template/html/v2"
+{{- end }}
+{{- if $cronEnabled }}
+        cronpkg "{{ $paths.Corn }}"
+{{- end }}
+{{- if $paymentEnabled }}
+        paypkg "{{ $paths.Payment }}"
+{{- end }}
+{{- if $obsEnabled }}
+        obsMW "{{ $cfg.Project.Module }}/internal/api/middleware"
+{{- end }}
+)
+
+func isAPIRequest(ctx fiber.Ctx) bool {
+        return strings.HasPrefix(ctx.Path(), "/api/")
+}
+
+func ErrorHandler(ctx fiber.Ctx, err error) error {
+        code := fiber.StatusInternalServerError
+        errorKey := "internal_server_error"
+        if e, ok := err.(*fiber.Error); ok {
+                code = e.Code
+                if _, exists := errorspkg.ErrorCodes[e.Message]; exists {
+                        errorKey = e.Message
+                }
+        }
+        if isAPIRequest(ctx) {
+                return errorspkg.SendError(ctx, code, errorKey)
+        }
+        return ctx.Status(code).JSON(fiber.Map{"error": errorKey, "code": code})
+}
+
+{{- if $cronEnabled }}
+
+// ── CRON FUNCTION REGISTRY ──────────────────────────────────────────────
+// init() runs BEFORE main() — the cron.Manager loads jobs from the
+// cron_jobs DB table (or YAML when dynamic=false) and resolves their
+// `function:` references via cron.Register. Register YOUR worker
+// functions here. The lines below are AUTO-GENERATED from your YAML's
+// `cron.jobs[].function` field — uncomment them once you've imported
+// the workers package.
+//
+// NOTE: the function name in YAML is a STRING ("workers.CleanupSessions");
+// the registry resolves it to the Go function pointer at runtime. The
+// package path (e.g. "github.com/mrmhthegreat/backend/workers") is NOT in the
+// YAML — add the import yourself once you've created the package.
+//
+// The builtin imap_email_fetch / imap_inbox_sync placeholders are
+// already registered by pkg/cron/builtin_imap.go's init().
+func init() {
+        // Lines pre-rendered from cron.jobs YAML — uncomment + add the
+        // import path (e.g. "github.com/mrmhthegreat/backend/workers") once
+        // you've created the package + the actual function.
+        {{- range $j := $cfg.Cron.Jobs}}
+        // cronpkg.Register({{ printf "%q" $j.Function }}, {{ $j.Function }})  // job: {{ $j.Name }}
+        {{- end}}
+        {{- range $j := $cfg.Cron.BuiltinJobs}}
+        // cronpkg.Register({{ printf "%q" $j.Function }}, {{ $j.Function }})  // builtin job: {{ $j.Name }}
+        {{- end}}
+        // keep the import live when no jobs are uncommented yet
+        _ = cronpkg.Register
+}
+{{- end}}
+
+func main() {
+{{- if $tmplEnabled }}
+        // template_engine.enabled = true → use html/template for server-rendered views.
+        engine := html.New("./html/templates", "{{ $cfg.TemplateEngine.Extension }}")
+        // Helpers used by the shared UI components (templates "ui/...").
+        engine.AddFunc("dict", func(kv ...any) (map[string]any, error) {
+                if len(kv)%2 != 0 {
+                        return nil, fmt.Errorf("dict: odd number of arguments")
+                }
+                m := make(map[string]any, len(kv)/2)
+                for i := 0; i < len(kv); i += 2 {
+                        k, ok := kv[i].(string)
+                        if !ok {
+                                return nil, fmt.Errorf("dict: key %v is not a string", kv[i])
+                        }
+                        m[k] = kv[i+1]
+                }
+                return m, nil
+        })
+        engine.AddFunc("safe", func(s string) template.HTML { return template.HTML(s) })
+        {{- if $cfg.TemplateEngine.Reload }}
+        engine.Reload(true)
+        {{- else }}
+        engine.Reload(false)
+        {{- end}}
+        app := fiber.New(fiber.Config{
+                JSONEncoder:        sonic.Marshal,
+                JSONDecoder:        sonic.Unmarshal,
+                ErrorHandler:       ErrorHandler,
+                Views:              engine,
+                PassLocalsToViews:  {{ if $cfg.Server.PassLocalsToViews }}true{{ else }}false{{ end }},
+        })
+{{- else }}
+        app := fiber.New(fiber.Config{
+                JSONEncoder:  sonic.Marshal,
+                JSONDecoder:  sonic.Unmarshal,
+                ErrorHandler: ErrorHandler,
+        })
+{{- end }}
+
+        config.Init()
+{{- if $redisEnabled }}
+        config.InitRedisCache()
+{{- end }}
+{{- if $storageEnabled }}
+        storage.Init()
+{{- end }}
+
+{{- if $obsEnabled }}
+        // Observability early stack (request-id / recover / health / helmet /
+        // audit context). Wired BEFORE routes so request ids exist for logs.
+        obsMW.SetupObservability(app, obsMW.ObservabilityDeps{
+                ReadyChecks: []func() error{
+                        func() error { return nil }, // TODO: wire sqlDB.Ping / redis.Ping / etc.
+                },
+        })
+{{- end}}
+
+{{- if $staticEnabled }}
+        // Static files — v3 moved app.Static to the static middleware package.
+        // Mounted BEFORE the API routes so /static/* never collides with /api/*.
+        staticRoute := "{{ or2 $cfg.StaticFiles.Route "/static" }}"
+        app.Use(staticRoute, static.New("", static.Config{
+                FS:         os.DirFS("./static"),
+                Browse:     false,
+                IndexNames: []string{"index.html"},
+                MaxAge:     3600,
+        }))
+{{- end}}
+
+        // config.Store is the *repopkg.Store (sqlc + pgx). NO GORM.
+{{- if $sessionEnabled }}
+        sessionStore := session.NewStore()
+{{- end }}
+{{- if $rbacEnabled }}
+        rbacSvc, err := rbacpkg.NewRBACService(config.Store.Queries{{ if $rbacRedis }}, config.RedisCache{{ end }})
+        if err != nil {
+                log.Fatalf("rbac: %v", err)
+        }
+{{- end }}
+        routes.SetupRoutes(app{{ if $sessionEnabled }}, sessionStore{{ end }}, config.Store, config.AppConfig{{ if $rbacEnabled }}, rbacSvc{{ end }})
+
+
+{{- if $cronEnabled }}
+        // Cron manager — wires robfig/cron v3 + (when dynamic=true) the DB
+        // store. SetDefault() exposes the manager via cronpkg.Default() so
+        // handlers can Pause/Resume/Stop jobs.
+        cronMgr, err := cronpkg.NewManager(config.Store, "{{ or2 $cfg.Cron.Timezone "UTC" }}")
+        if err != nil {
+                log.Printf("⚠️  cron manager init failed: %v (continuing without cron)", err)
+        } else {
+                cronpkg.SetDefault(cronMgr)
+                cronMgr.Start()
+                defer cronMgr.Stop()
+        }
+{{- end}}
+
+{{- if $paymentEnabled }}
+        // Payment manager — wires stripe-go + paypal-sdk providers (their init()
+        // blocks in pkg/payment/stripe.go + paypal.go auto-queued the providers
+        // when their env vars were set). PaymentManagerFromStore drains the queues
+        // + registers every queued provider. SetDefault exposes the manager via
+        // paypkg.Default() so the REST handlers can reach it.
+        payMgr := paypkg.PaymentManagerFromStore(config.Store)
+        paypkg.SetDefault(payMgr)
+{{- end}}
+
+        // Graceful shutdown (v3 Hooks API). OnPostShutdown receives the
+        // shutdown error (nil on a clean stop).
+        app.Hooks().OnPostShutdown(func(err error) error {
+                if err != nil {
+                        log.Printf("Shutdown error: %v", err)
+                } else {
+                        log.Println("Shutdown successful")
+                }
+                return nil
+        })
+
+        port := viper.GetString("PORT")
+        if port == "" {
+                port = "{{ or2 (printf "%s" $cfg.Server.DefaultPort) "3000" }}"
+        }
+        log.Printf("🚀 Server starting on port %s", port)
+
+        // Run app.Listen in a goroutine so the main goroutine can wait on
+        // SIGINT/SIGTERM and trigger app.Shutdown() for graceful exit.
+        go func() {
+                if err := app.Listen(":" + port); err != nil {
+                        log.Fatalf("listen: %v", err)
+                }
+        }()
+
+        // Block on signal; on receipt, give in-flight requests up to
+        // Server.GraciousShutdown to finish.
+        quit := make(chan os.Signal, 1)
+        signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+        <-quit
+        log.Println("Shutdown signal received — draining...")
+        // Parse server.graceful_shutdown (e.g. "30s", "1m") into a Go duration.
+        // Default 30s when unset or unparseable.
+        shutdownDur := 30 * time.Second
+{{- if $cfg.Server.GracefulShutdown }}
+        if d, perr := time.ParseDuration("{{ $cfg.Server.GracefulShutdown }}"); perr == nil {
+                shutdownDur = d
+        }
+{{- end}}
+        shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownDur)
+        defer cancel()
+        _ = shutdownCtx
+        if err := app.Shutdown(); err != nil {
+                log.Printf("shutdown: %v", err)
+        }
+}

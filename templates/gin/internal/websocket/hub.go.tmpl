@@ -1,0 +1,260 @@
+{{- $uid := .UserIDType -}}
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+{{- $ctx := . -}}
+{{- if .WebSocket.Enabled -}}
+{{- if eq .WebSocket.HandlerType "unified" -}}
+
+package websocket
+
+{{- /* the *websocket.Conn type is only referenced by key_by:connection pools */ -}}
+{{- $hasConnPool := false -}}
+{{- range .Pools -}}
+{{- if eq .KeyBy "connection" -}}{{- $hasConnPool = true -}}{{- end -}}
+{{- end }}
+
+import (
+	"fmt"
+	"log"
+	"sync"
+	"time"
+
+	notifpkg "{{ $paths.Notification }}"
+{{- if $hasConnPool }}
+
+	"github.com/gorilla/websocket"
+{{- end }}
+)
+
+// WebSocketHub manages all WebSocket connections and broadcasting.
+type WebSocketHub struct {
+{{- range .Pools }}
+{{- if eq .KeyBy "connection" }}
+	{{ .Name }} map[*websocket.Conn]bool
+{{- else if eq .KeyBy "user_id" }}
+	{{ .Name }} map[{{ $uid.GoType }}]WSWriter
+{{- else if eq .KeyBy "room_id" }}
+	{{ .Name }} map[string]map[WSWriter]bool
+{{- end }}
+{{- end }}
+{{- range .Pools }}
+{{- if and (or (eq .KeyBy "connection") (eq .KeyBy "user_id")) }}
+{{- if eq .KeyBy "connection" }}
+	register{{ .Name | title }}   chan *websocket.Conn
+	unregister{{ .Name | title }} chan *websocket.Conn
+{{- else }}
+	register{{ .Name | title }}   chan *UserConn
+	unregister{{ .Name | title }} chan *UserConn
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range .Channels }}
+{{- if eq .Audience "status" }}
+	{{ .Name }} chan StatusUpdate
+{{- else if eq .Audience "notify" }}
+	{{ .Name }} chan map[string]interface{}
+{{- else }}
+	{{ .Name }} chan interface{}
+{{- end }}
+{{- end }}
+	mu sync.RWMutex
+}
+
+// Hub is the singleton unified hub instance.
+var Hub = WebSocketHub{
+{{- range .Pools }}
+{{- if eq .KeyBy "connection" }}
+	{{ .Name }}: make(map[*websocket.Conn]bool),
+{{- else if eq .KeyBy "user_id" }}
+	{{ .Name }}: make(map[{{ $uid.GoType }}]WSWriter),
+{{- else if eq .KeyBy "room_id" }}
+	{{ .Name }}: make(map[string]map[WSWriter]bool),
+{{- end }}
+{{- end }}
+{{- range .Pools }}
+{{- if and (or (eq .KeyBy "connection") (eq .KeyBy "user_id")) }}
+{{- if eq .KeyBy "connection" }}
+	register{{ .Name | title }}:   make(chan *websocket.Conn),
+	unregister{{ .Name | title }}: make(chan *websocket.Conn),
+{{- else }}
+	register{{ .Name | title }}:   make(chan *UserConn),
+	unregister{{ .Name | title }}: make(chan *UserConn),
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range .Channels }}
+{{- if eq .Audience "status" }}
+	{{ .Name }}: make(chan StatusUpdate, {{ .BufferSize }}),
+{{- else if eq .Audience "notify" }}
+	{{ .Name }}: make(chan map[string]interface{}, {{ .BufferSize }}),
+{{- else }}
+	{{ .Name }}: make(chan interface{}, {{ .BufferSize }}),
+{{- end }}
+{{- end }}
+}
+
+func (h *WebSocketHub) Run() {
+	for {
+		select {
+{{- range .Pools }}
+{{- if and (eq .KeyBy "user_id") }}
+		case userConn := <-h.register{{ .Name | title }}:
+			h.mu.Lock()
+			h.{{ .Name }}[userConn.UserID] = userConn.Conn
+			h.mu.Unlock()
+{{- if $.PresenceBroadcastOnConnect }}
+			go h.BroadcastStatus(userConn.UserID, true)
+{{- end }}
+		case userConn := <-h.unregister{{ .Name | title }}:
+			h.mu.Lock()
+			if conn, ok := h.{{ .Name }}[userConn.UserID]; ok && conn == userConn.Conn {
+				delete(h.{{ .Name }}, userConn.UserID)
+				conn.Close()
+{{- if $.PresenceBroadcastOnDisconnect }}
+				go h.BroadcastStatus(userConn.UserID, false)
+{{- end }}
+			}
+			h.mu.Unlock()
+{{- else if eq .KeyBy "connection" }}
+		case conn := <-h.register{{ .Name | title }}:
+			h.mu.Lock()
+			h.{{ .Name }}[conn] = true
+			h.mu.Unlock()
+		case conn := <-h.unregister{{ .Name | title }}:
+			h.mu.Lock()
+			if _, ok := h.{{ .Name }}[conn]; ok {
+				delete(h.{{ .Name }}, conn)
+				conn.Close()
+			}
+			h.mu.Unlock()
+{{- end }}
+{{- end }}
+{{- range .Channels }}
+{{- if ne .Audience "status" }}
+{{- if ne .Audience "notify" }}
+		case msg := <-h.{{ .Name }}:
+			h.mu.RLock()
+			for _, conn := range h.users {
+				_ = conn.WriteJSON(msg)
+			}
+			h.mu.RUnlock()
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if .PresenceEnabled }}
+		case status := <-h.broadcastStatus:
+			h.mu.RLock()
+			for _, conn := range h.admins {
+				_ = conn.WriteJSON(map[string]interface{}{
+					"type":      "status_update",
+					"user_id":   status.UserID,
+					"is_online": status.IsOnline,
+				})
+			}
+			h.mu.RUnlock()
+{{- end }}
+{{- if .NotifyWSOn }}
+		case notif := <-h.broadcastNotify:
+			h.mu.RLock()
+			userID, _ := notif["user_id"].({{ $uid.GoType }})
+			if userID != {{ $uid.ZeroValue }} {
+				if conn, online := h.users[userID]; online {
+					_ = conn.WriteJSON(map[string]interface{}{"type": "notification", "data": notif})
+				}
+			} else {
+				for _, conn := range h.admins {
+					_ = conn.WriteJSON(map[string]interface{}{"type": "notification", "data": notif})
+				}
+			}
+			h.mu.RUnlock()
+{{- end }}
+		}
+	}
+}
+
+{{- if .PresenceEnabled }}
+func (h *WebSocketHub) BroadcastStatus(userID {{ $uid.GoType }}, isOnline bool) {
+	select {
+	case h.broadcastStatus <- StatusUpdate{UserID: userID, IsOnline: isOnline}:
+	case <-time.After(100 * time.Millisecond):
+		log.Printf("Dropped status update for user %v (channel full)", userID)
+	}
+}
+
+func IsUserOnline(userID {{ $uid.GoType }}) bool {
+	Hub.mu.RLock()
+	defer Hub.mu.RUnlock()
+{{- range .Pools }}
+{{- if eq .KeyBy "user_id" }}
+	if _, ok := Hub.{{ .Name }}[userID]; ok {
+		return true
+	}
+{{- end }}
+{{- end }}
+	return false
+}
+{{- end }}
+
+// BroadcastToStaff sends to all non-default (staff) role pools.
+func (h *WebSocketHub) BroadcastToStaff(msg interface{}) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+{{- range .Pools }}
+{{- if and (ne .Role $.DefaultRole) (or (eq .KeyBy "connection") (eq .KeyBy "user_id")) }}
+{{- if eq .KeyBy "connection" }}
+	for conn := range h.{{ .Name }} {
+		_ = conn.WriteJSON(msg)
+	}
+{{- else if eq .KeyBy "user_id" }}
+	for _, conn := range h.{{ .Name }} {
+		_ = conn.WriteJSON(msg)
+	}
+{{- end }}
+{{- end }}
+{{- end }}
+}
+
+// BroadcastAll sends to every connected client across all pools.
+func (h *WebSocketHub) BroadcastAll(msg interface{}) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+{{- range .Pools }}
+{{- if eq .KeyBy "connection" }}
+	for conn := range h.{{ .Name }} {
+		_ = conn.WriteJSON(msg)
+	}
+{{- else if eq .KeyBy "user_id" }}
+	for _, conn := range h.{{ .Name }} {
+		_ = conn.WriteJSON(msg)
+	}
+{{- end }}
+{{- end }}
+}
+
+// BroadcastToUser sends to a specific user ID (searches all user_id pools).
+func (h *WebSocketHub) BroadcastToUser(userID {{ $uid.GoType }}, msg interface{}) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+{{- range .Pools }}
+{{- if eq .KeyBy "user_id" }}
+	if conn, online := h.{{ .Name }}[userID]; online {
+		_ = conn.WriteJSON(msg)
+		return
+	}
+{{- end }}
+{{- end }}
+}
+
+// StartHub starts the unified hub's event loop.
+func StartHub() {
+{{- if .NotifyWSOn }}
+	notifpkg.WsBroadcastHook = func(userID {{ $uid.GoType }}, msg map[string]interface{}) {
+		Hub.BroadcastToUser(userID, msg)
+	}
+	notifpkg.IsUserOnlineHook = IsUserOnline
+{{- end }}
+	go Hub.Run()
+	_ = fmt.Sprintf // keep import
+}
+{{- end }}
+{{- end }}

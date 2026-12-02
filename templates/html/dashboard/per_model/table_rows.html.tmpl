@@ -1,0 +1,14 @@
+{{- /* Per-model template: table_rows.html — hand-convert from upload/table_rows.html.j2
+     Convert Jinja2 to Go text/template:
+       [% set X = Y %] → {{- $X := Y -}}
+       [[ X ]]         → {{ X }}
+       [% if X %]      → {{- if X -}}
+       [% elif X %]    → {{- else if X -}}
+       [% else %]      → {{- else -}}
+       [% endif %]     → {{- end -}}
+       [% for X in Y %] → {{- range $X := $Y -}}
+       [% endfor %]    → {{- end -}}
+     Config refs: model.Name, model.Filters, model.Fields, $.Config.Middleware.CSRF.*
+     Handler refs: handler.BasePath, handler.CrudSettings.*
+     Go template includes: {{template "shared/sidebar" .}} etc.
+*/ -}}

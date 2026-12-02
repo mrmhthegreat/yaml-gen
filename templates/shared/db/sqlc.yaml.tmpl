@@ -1,0 +1,70 @@
+{{- /*
+db/sqlc.yaml.tmpl — sqlc v2 config for the generated project.
+
+query_parameter_limit: 1 (sqlc's default) → a query with ONE argument takes
+it directly (h.Store.RbacGetRole(ctx, id)); two or more arguments take a
+db.XParams struct. The generated handlers/services call it that way. rename maps columns to the
+model field names the rest of the generated code references. overrides
+bind enum / JSONB-struct columns to the types package, json/jsonb values
+(preloaded relations) to json.RawMessage and timestamptz to time.Time.
+*/ -}}
+version: "2"
+sql:
+  - engine: postgresql
+    schema: {{ .SchemaDir }}
+    queries: {{ .QueriesDir }}
+    gen:
+      go:
+        package: db
+        out: {{ .OutDir }}
+        sql_package: pgx/v5
+        emit_json_tags: true
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        query_parameter_limit: 1
+{{- if .Renames }}
+        rename:
+{{- range .Renames }}
+          {{ .Column }}: {{ .Go }}
+{{- end }}
+{{- end }}
+{{- if .Rules }}
+        overrides:
+{{- range .Rules }}
+{{- if .Column }}
+          - column: {{ .Column }}
+{{- if .GoStructTag }}
+            go_struct_tag: '{{ .GoStructTag }}'
+{{- end }}
+{{- if .GoType.Type }}
+            go_type:
+{{- if .GoType.Import }}
+              import: {{ .GoType.Import }}
+{{- end }}
+{{- if .GoType.Package }}
+              package: {{ .GoType.Package }}
+{{- end }}
+              type: {{ .GoType.Type }}
+{{- if .GoType.Pointer }}
+              pointer: true
+{{- end }}
+{{- end }}
+{{- else }}
+          - db_type: {{ .DBType }}
+{{- if .Nullable }}
+            nullable: true
+{{- end }}
+            go_type:
+{{- if .GoType.Import }}
+              import: {{ .GoType.Import }}
+{{- end }}
+{{- if .GoType.Package }}
+              package: {{ .GoType.Package }}
+{{- end }}
+              type: {{ .GoType.Type }}
+{{- if .GoType.Pointer }}
+              pointer: true
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

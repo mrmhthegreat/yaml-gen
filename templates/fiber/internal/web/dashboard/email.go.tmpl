@@ -1,0 +1,108 @@
+
+{{- $im := .IMAP -}}
+{{- $wd := $im.WebDashboard -}}
+{{- $rbacOn := .RBACEnabled -}}
+{{- $needUser := .DashNeedUser -}}
+{{- $showSent := .ShowSent -}}
+{{- $cfg := .Config -}}
+{{- $mw := .Middleware -}}
+{{- $uid := .UserIDType -}}
+{{- $paths := .Paths -}}
+
+package dashboard
+
+import (
+	"github.com/gofiber/fiber/v3"
+	repopkg "{{ $paths.Repository }}"
+{{- if $rbacOn }}
+	"github.com/bytedance/sonic"
+	rbacpkg "{{ $paths.RBAC }}"
+{{- end }}
+{{- if $needUser }}
+	utilspkg "{{ $cfg.Project.Module }}/pkg/utils"
+{{- end }}
+)
+
+// Direction / Status constants
+const (
+	DirectionInbound  = "inbound"
+	DirectionOutbound = "outbound"
+	StatusUnread      = "unread"
+	StatusRead        = "read"
+)
+
+// EmailHandler renders the email dashboard pages.
+type EmailHandler struct {
+	Store *repopkg.Store // sqlc store, passed in by routes (like the API controllers)
+{{- if $rbacOn }}
+	RBACService *rbacpkg.RBACService
+{{- end }}
+}
+
+// NewEmailHandler creates a new EmailHandler.
+func NewEmailHandler(store *repopkg.Store{{- if $rbacOn }}, rbacService *rbacpkg.RBACService{{- end }}) *EmailHandler {
+	return &EmailHandler{
+		Store: store,
+{{- if $rbacOn }}
+		RBACService: rbacService,
+{{- end }}
+	}
+}
+
+{{- if .DashPagesInbox }}
+// GetInboxPage renders the inbox page.
+func (h *EmailHandler) GetInboxPage(c fiber.Ctx) error {
+	return h.renderEmailsPage(c, "inbound")
+}
+{{- end }}
+
+{{- if $showSent }}
+// GetSentPage renders the sent emails page.
+func (h *EmailHandler) GetSentPage(c fiber.Ctx) error {
+	return h.renderEmailsPage(c, "outbound")
+}
+{{- end }}
+
+func (h *EmailHandler) renderEmailsPage(c fiber.Ctx, inboxType string) error {
+	userID := {{ $uid.LocalsCall }}
+	if userID {{ $uid.ZeroCheck }} {
+		return c.Redirect().To("/login")
+	}
+{{- if $rbacOn }}
+	role := utilspkg.Locals[string](c, "role"); hasRole := role != ""
+	if !hasRole {
+		return c.Redirect().To("/login")
+	}
+{{- end }}
+	ctx := c.Context()
+	_ = ctx
+	renderContext := fiber.Map{
+		"title":     "Emails",
+		"inboxType": inboxType,
+		"apiBase":   "{{ $im.Controller.BasePath }}",
+		"basePath":  "{{ .DashBasePath }}",
+	}
+{{- if $needUser }}
+
+	store := h.Store
+	user, err := store.AuthGetUserByID(c.Context(), userID)
+	if err != nil {
+		return utilspkg.WebError(c, fiber.StatusInternalServerError, "internal_server_error")
+	}
+	renderContext["user"] = user
+{{- end }}
+{{- if $rbacOn }}
+
+	perms := rbacpkg.GetUserPermsForTemplate(role, userID, ctx, h.RBACService)
+	permsJson, _ := sonic.Marshal(perms)
+	renderContext["perms"] = string(permsJson)
+{{- end }}
+{{- if and $mw $mw.CSRF.Enabled }}
+
+	if token := utilspkg.CSRFToken(c, "{{ $mw.CSRF.ContextKey }}"); token != "" {
+		renderContext["csrfToken"] = token
+	}
+{{- end }}
+
+	return utilspkg.Render(c, "admin/emails/inbox", renderContext)
+}

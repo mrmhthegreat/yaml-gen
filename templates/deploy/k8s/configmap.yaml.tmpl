@@ -1,0 +1,16 @@
+{{- /* Values are ${VAR} placeholders, filled by `make k8s-apply` (envsubst).
+    Keys are the REAL env var names because the Deployment loads this map
+    with envFrom. */ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .App.Name }}-config
+  namespace: {{ .App.Namespace }}
+{{- if .Configs }}
+data:
+{{- range .Configs }}
+  {{ .Name }}: "${{ .Name }}"
+{{- end }}
+{{- else }}
+data: {}
+{{- end }}

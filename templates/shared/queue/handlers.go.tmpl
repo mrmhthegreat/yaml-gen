@@ -1,0 +1,29 @@
+{{- /*
+shared/queue/handlers.go.tmpl — asynq handler stubs for queue.jobs[].
+
+Every queue.jobs[].handler entry (e.g. "workers.SendEmailHandler") points at
+a function in the handlers package. The generator emits a compilable stub
+per handler so the freshly generated project builds; replace the bodies
+with real logic.
+*/ -}}
+
+package {{ .WorkersPkg }}
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/hibiken/asynq"
+)
+
+{{- range $job := .Jobs }}
+
+// {{ $job.Func }} handles the "{{ $job.Name }}" task (queue.jobs[] entry
+// "{{ $job.Handler }}"). Replace the body with your own logic.
+func {{ $job.Func }}(ctx context.Context, t *asynq.Task) error {
+	log.Printf("[workers] {{ $job.Name }}: payload=%s", string(t.Payload()))
+	// TODO: implement {{ $job.Name }}.
+	return fmt.Errorf("workers.{{ $job.Func }}: not implemented")
+}
+{{- end }}

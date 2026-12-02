@@ -1,0 +1,12 @@
+rules:
+  - id: go-sqli-raw-string
+    languages: [go]
+    message: "Possible SQL injection using raw string concatenation"
+    pattern: fmt.Sprintf("SELECT * FROM $TABLE WHERE $COL = " + ...)
+    severity: ERROR
+
+  - id: go-insecure-random
+    languages: [go]
+    message: "Use crypto/rand instead of math/rand for security-sensitive operations"
+    pattern: math/rand
+    severity: WARNING

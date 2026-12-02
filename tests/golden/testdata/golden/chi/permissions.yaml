@@ -1,0 +1,89 @@
+permissions:
+  - key: auth.login
+    display_name: Login
+    description: Authenticate and receive a token
+    category: auth
+  - key: auth.register
+    display_name: Register
+    description: Create a new account
+    category: auth
+  - key: profile.view
+    display_name: View Profile
+    description: View own profile
+    category: profile
+  - key: profile.edit
+    display_name: Edit Profile
+    description: Edit own profile
+    category: profile
+  - key: user.view
+    display_name: View User
+    description: List and view all User records
+    category: user
+  - key: user.create
+    display_name: Create User
+    description: Create new User records
+    category: user
+  - key: user.update
+    display_name: Update User
+    description: Update existing User records
+    category: user
+  - key: user.delete
+    display_name: Delete User
+    description: Delete User records
+    category: user
+  - key: post.view
+    display_name: View Post
+    description: List and view all Post records
+    category: post
+  - key: post.create
+    display_name: Create Post
+    description: Create new Post records
+    category: post
+  - key: post.update
+    display_name: Update Post
+    description: Update existing Post records
+    category: post
+  - key: post.delete
+    display_name: Delete Post
+    description: Delete Post records
+    category: post
+  - key: comment.view
+    display_name: View Comment
+    description: List and view all Comment records
+    category: comment
+  - key: comment.create
+    display_name: Create Comment
+    description: Create new Comment records
+    category: comment
+  - key: comment.update
+    display_name: Update Comment
+    description: Update existing Comment records
+    category: comment
+  - key: comment.delete
+    display_name: Delete Comment
+    description: Delete Comment records
+    category: comment
+  - key: rbac.roles.manage
+    display_name: Manage RBAC Roles
+    description: Create, update, and delete roles
+    category: rbac
+  - key: rbac.overrides.manage
+    display_name: Manage Permission Overrides
+    description: Set user-level permission overrides
+    category: rbac
+
+role_defaults:
+  super_admin:
+    - "*"
+  admin:
+    - admin.dashboard.view
+    - profile.view
+    - profile.edit
+  moderator:
+    - moderator.dashboard.view
+    - profile.view
+    - profile.edit
+  user:
+    - user.dashboard.view
+    - profile.view
+    - profile.edit

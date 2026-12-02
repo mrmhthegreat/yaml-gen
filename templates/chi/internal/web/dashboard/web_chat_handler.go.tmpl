@@ -1,0 +1,89 @@
+
+{{- if .Chat.Enabled -}}
+{{- $rbacOn := .RBACEnabled -}}
+{{- $needUser := .DashNeedUser -}}
+{{- $cfg := .Config -}}
+{{- $mw := .Middleware -}}
+{{- $uid := .UserIDType -}}
+{{- $paths := .Paths -}}
+
+package dashboard
+
+import (
+	"net/http"
+	"github.com/go-chi/chi/v5"
+	repopkg "{{ $paths.Repository }}"
+{{- if $rbacOn }}
+	"github.com/bytedance/sonic"
+	rbacpkg "{{ $paths.RBAC }}"
+{{- end }}
+{{- if $needUser }}
+	utilspkg "{{ $cfg.Project.Module }}/pkg/utils"
+{{- end }}
+)
+
+// WebChatHandler renders the chat dashboard page.
+type WebChatHandler struct {
+	Store *repopkg.Store // sqlc store, passed in by routes (like the API controllers)
+{{- if $rbacOn }}
+	RBACService *rbacpkg.RBACService
+{{- end }}
+}
+
+// NewWebChatHandler creates a new WebChatHandler.
+func NewWebChatHandler(store *repopkg.Store{{- if $rbacOn }}, rbacService *rbacpkg.RBACService{{- end }}) *WebChatHandler {
+	return &WebChatHandler{
+		Store: store,
+{{- if $rbacOn }}
+		RBACService: rbacService,
+{{- end }}
+	}
+}
+
+{{- if .DashPagesIndex }}
+// GetChatPage renders the chat interface.
+func (h *WebChatHandler) GetChatPage(w http.ResponseWriter, r *http.Request) {
+	userID := utilspkg.Locals[{{ $uid.GoType }}](r, "user_id")
+	if userID {{ $uid.ZeroCheck }} {
+		http.Redirect(w, r, "/login", http.StatusFound); return
+	}
+{{- if $rbacOn }}
+	role := utilspkg.Locals[string](r, "role"); hasRole := role != ""
+	if !hasRole {
+		http.Redirect(w, r, "/login", http.StatusFound); return
+	}
+{{- end }}
+
+	renderContext := map[string]any{
+		"title":    "Chat",
+		"apiBase":  "{{ .ControllerBasePath }}",
+		"basePath": "{{ .DashBasePath }}",
+	}
+	ctx := r.Context()
+	_ = ctx
+
+{{- if $needUser }}
+	store := h.Store
+	user, err := store.AuthGetUserByID(r.Context(), userID)
+	if err != nil {
+		utilspkg.WebError(w, http.StatusInternalServerError, "internal_server_error"); return
+	}
+	renderContext["user"] = user
+{{- end }}
+{{- if $rbacOn }}
+
+	perms := rbacpkg.GetUserPermsForTemplate(role, userID, ctx, h.RBACService)
+	permsJson, _ := sonic.Marshal(perms)
+	renderContext["perms"] = string(permsJson)
+{{- end }}
+{{- if and $mw $mw.CSRF.Enabled }}
+
+	if token := utilspkg.CSRFToken(r, "{{ $mw.CSRF.ContextKey }}"); token != "" {
+		renderContext["csrfToken"] = token
+	}
+{{- end }}
+
+	utilspkg.Render(w, "admin/chat/index", renderContext); return
+}
+{{- end }}
+{{- end }}

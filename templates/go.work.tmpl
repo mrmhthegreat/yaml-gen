@@ -1,0 +1,9 @@
+
+{{- $cfg := .Config -}}
+
+go 1.26.10
+
+use (
+	./{{ $cfg.Project.Dir }}
+	./{{ $cfg.Share.Dir }}
+)

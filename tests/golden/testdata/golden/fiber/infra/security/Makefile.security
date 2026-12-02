@@ -1,0 +1,71 @@
+# Security scanning targets - run locally before pushing
+
+.PHONY: scan-all scan-sca scan-sast scan-secrets scan-container scan-iac scan-licenses scan-sbom secrets-baseline
+
+export PATH := $(PATH):$(shell go env GOPATH)/bin
+
+SCAN_IMAGE=backend:scan
+
+scan-all:
+	@$(MAKE) scan-sca
+	@$(MAKE) scan-sast
+	@$(MAKE) scan-secrets
+	@$(MAKE) scan-container
+	@$(MAKE) scan-iac
+	@$(MAKE) scan-licenses
+	@$(MAKE) scan-sbom
+
+# -- SCA: Dependency vulnerabilities --
+scan-sca:
+	@echo "==> govulncheck"
+	@go install golang.org/x/vuln/cmd/govulncheck@latest
+	@govulncheck ./...
+	@echo "==> nancy"
+	@go list -json -deps ./... | docker run --rm -i sonatypecommunity/nancy:latest sleuth
+	@echo "==> trivy fs"
+	@trivy fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 .
+	@echo "==> snyk (requires SNYK_TOKEN)"
+	@snyk test --severity-threshold=high
+	@true
+
+# -- SAST: Source code analysis --
+scan-sast:
+	@echo "==> gosec"
+	@go install github.com/securego/gosec/v2/cmd/gosec@latest
+	@gosec -no-fail -conf .gosec.json -fmt text ./...
+	@echo "==> semgrep"
+	@docker run --rm -v $(CURDIR):/src -w /src semgrep/semgrep semgrep scan --config .semgrep.yml --config p/golang --error --metrics=off
+	@true
+
+# -- Secret detection --
+scan-secrets:
+	@echo "==> trufflehog"
+	@docker run --rm -v $(CURDIR):/pwd trufflesecurity/trufflehog:latest filesystem /pwd --only-verified --fail
+	@echo "==> detect-secrets"
+	@git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline
+	@true
+
+secrets-baseline:
+	detect-secrets scan > .secrets.baseline
+
+# -- Container scan --
+scan-container:
+	@docker build -t $(SCAN_IMAGE) .
+	@trivy image --ignore-unfixed --exit-code 1 --severity HIGH,CRITICAL $(SCAN_IMAGE)
+	@grype $(SCAN_IMAGE) --fail-on HIGH,CRITICAL
+
+# -- IaC scan --
+scan-iac:
+	@checkov -d k8s/ --framework kubernetes
+	@kubectl kustomize k8s/ | kubeconform -strict -summary -ignore-missing-schemas
+	@kubectl kustomize k8s/ | kube-score score -
+	@true
+
+# -- License check --
+scan-licenses:
+	@go install github.com/google/go-licenses@latest
+	@go-licenses check ./... --allowed_licenses=MIT,Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC
+
+# -- SBOM --
+scan-sbom:
+	@syft dir:. -o cyclonedx-json=sbom.json

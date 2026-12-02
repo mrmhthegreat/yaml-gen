@@ -1,0 +1,102 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: shared/db/schema/
+    queries: shared/db/queries
+    gen:
+      go:
+        package: db
+        out: shared/db
+        sql_package: pgx/v5
+        emit_json_tags: true
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        query_parameter_limit: 1
+        rename:
+          fcm_token: FCMToken
+          mention_ids: MentionIDs
+          action_url: ActionURL
+          is_html: IsHTML
+        overrides:
+          - column: posts.attachments
+            go_type:
+              import: sandbox/shared/types
+              package: types
+              type: AttachmentList
+          - column: posts.config
+            go_type:
+              import: sandbox/shared/types
+              package: types
+              type: PostConfig
+          - column: posts.location
+            go_type:
+              import: sandbox/shared/types
+              package: types
+              type: GeoPoint
+              pointer: true
+          - column: posts.priority
+            go_type:
+              import: sandbox/shared/types
+              package: types
+              type: Priority
+              pointer: true
+          - column: posts.shipping
+            go_type:
+              import: sandbox/shared/types
+              package: types
+              type: Address
+              pointer: true
+          - column: posts.visibility
+            go_type:
+              import: sandbox/shared/types
+              package: types
+              type: Visibility
+          - column: users.home
+            go_type:
+              import: sandbox/shared/types
+              package: types
+              type: Address
+              pointer: true
+          - column: users.password
+            go_struct_tag: 'json:"-"'
+          - column: users.role
+            go_type:
+              import: sandbox/shared/types
+              package: types
+              type: UserRole
+          - db_type: uuid
+            go_type:
+              type: string
+          - db_type: uuid
+            nullable: true
+            go_type:
+              type: string
+              pointer: true
+          - db_type: json
+            go_type:
+              import: encoding/json
+              type: RawMessage
+          - db_type: json
+            nullable: true
+            go_type:
+              import: encoding/json
+              type: RawMessage
+          - db_type: jsonb
+            go_type:
+              import: encoding/json
+              type: RawMessage
+          - db_type: jsonb
+            nullable: true
+            go_type:
+              import: encoding/json
+              type: RawMessage
+          - db_type: timestamptz
+            go_type:
+              import: time
+              type: Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              import: time
+              type: Time
+              pointer: true

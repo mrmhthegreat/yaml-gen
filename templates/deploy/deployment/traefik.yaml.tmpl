@@ -1,0 +1,27 @@
+{{- $app := . -}}
+entryPoints:
+  web:
+    address: ":80"
+{{- if .SSL }}
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+  websecure:
+    address: ":443"
+{{- end }}
+
+providers:
+  file:
+    filename: /etc/traefik/dynamic.yaml
+    watch: true
+{{- if .SSL }}
+
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      email: {{ .AcmeEmail }}
+      storage: /letsencrypt/acme.json
+      tlsChallenge: {}
+{{- end }}

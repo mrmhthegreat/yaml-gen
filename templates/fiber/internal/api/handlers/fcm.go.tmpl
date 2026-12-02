@@ -1,0 +1,160 @@
+{{- if .FCMEnabled -}}
+{{- $fcm := .FCM -}}
+{{- $uid := .UserIDType -}}
+{{- $paths := .Paths -}}
+{{- $cfg := .Config -}}
+{{- $eps := .FCMEndpoints -}}
+
+package handlers
+
+import (
+        "log"
+
+        "github.com/gofiber/fiber/v3"
+
+        "{{ $paths.Config }}"
+        dtopkg "{{ $paths.DTO }}"
+        fcmpkg "{{ $paths.FCM }}"
+        utilspkg "{{ $cfg.Project.Module }}/pkg/utils"
+        repopkg "{{ $paths.Repository }}"
+{{- if .RBACEnabled }}
+        rbacpkg "{{ $paths.RBAC }}"
+{{- end }}
+{{- if .FCMSaveToDatabase }}
+        notifpkg "{{ $paths.Notification }}"
+{{- end }}
+)
+
+type FCMController struct {
+        Store *repopkg.Store
+{{- if .RBACEnabled }}
+        RBACService *rbacpkg.RBACService
+{{- end }}
+}
+
+func NewFCMController(
+        store *repopkg.Store,
+{{- if .RBACEnabled }}
+        rbacService *rbacpkg.RBACService,
+{{- end }}
+) *FCMController {
+        return &FCMController{
+                Store: store,
+{{- if .RBACEnabled }}
+                RBACService: rbacService,
+{{- end }}
+        }
+}
+
+{{- if index $eps "SendFCM" }}
+// SendNotification sends a push notification via FCM.
+// @Summary Send FCM notification
+// @Tags FCM
+// @Accept json
+// @Produce json
+// @Param input body dtopkg.SendFCMRequest true "Notification payload"
+// @Success 200 {object} map[string]bool
+// @Router {{ path_join (or2 $fcm.Controller.BasePath "/api") "/send-fcm" }} [post]
+func (h *FCMController) SendNotification(c fiber.Ctx) error {
+        var req dtopkg.SendFCMRequest
+        if err := c.Bind().Body(&req); err != nil {
+                return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid_request"})
+        }
+        if req.Title == "" || req.Body == "" {
+                return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "missing_content"})
+        }
+        ctx := c.Context()
+        _ = ctx // used by the send branches below that are enabled in the YAML
+        go func() {
+                switch req.Type {
+                case "single":
+                        if len(req.Tokens) > 0 {
+                                token := req.Tokens[0]
+{{- if .FCMSaveToDatabase }}
+                                notifpkg.GlobalNotify(h.Store, map[string]interface{}{
+                                        "title":   req.Title,
+                                        "message": req.Body,
+                                        "type":    "fcm",
+                                }, &token, ctx)
+{{- else }}
+                                if err := fcmpkg.SendToDevice(config.FCM, token, req.Title, req.Body); err != nil {
+                                        log.Printf("FCM send error: %v", err)
+                                }
+{{- end }}
+                        }
+                case "multiple":
+                        for _, token := range req.Tokens {
+{{- if .FCMSaveToDatabase }}
+                                t := token
+                                notifpkg.GlobalNotify(h.Store, map[string]interface{}{
+                                        "title":   req.Title,
+                                        "message": req.Body,
+                                        "type":    "fcm",
+                                }, &t, ctx)
+{{- else }}
+                                if err := fcmpkg.SendToDevice(config.FCM, token, req.Title, req.Body); err != nil {
+                                        log.Printf("FCM send error %s: %v", token, err)
+                                }
+{{- end }}
+                        }
+                case "topic":
+                        if req.Topic != "" {
+                                _ = fcmpkg.SendToTopic(config.FCM, req.Topic, req.Title, req.Body)
+{{- if .FCMSaveToDatabase }}
+                                notifpkg.GlobalNotify(h.Store, map[string]interface{}{
+                                        "title":   req.Title,
+                                        "message": req.Body,
+                                        "type":    "fcm",
+                                }, nil, ctx)
+{{- end }}
+                        }
+                }
+        }()
+        return c.JSON(fiber.Map{"success": true})
+}
+{{- end }}
+
+{{- if index $eps "SubscribeToTopic" }}
+// SubscribeToTopic subscribes a device token to a FCM topic.
+// @Summary Subscribe to FCM topic
+// @Tags FCM
+// @Accept json
+// @Produce json
+// @Param input body dtopkg.SubscribeTopicRequest true "Subscribe request"
+// @Success 200 {object} map[string]string
+// @Router {{ path_join (or2 $fcm.Controller.BasePath "/api") "/subscribe-to-topic" }} [post]
+func (h *FCMController) SubscribeToTopic(c fiber.Ctx) error {
+        var req dtopkg.SubscribeTopicRequest
+        if err := c.Bind().Body(&req); err != nil {
+                return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid_request"})
+        }
+        if req.Token == "" {
+                return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "token_required"})
+        }
+        topic := req.Topic
+        if topic == "" {
+                topic = "{{ .FCMAdminTopicEnv }}"
+        }
+        if err := fcmpkg.SubscribeToTopic(config.FCM, []string{req.Token}, topic); err != nil {
+                log.Printf("FCM subscribe error: %v", err)
+                return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "subscription_failed"})
+        }
+        return c.JSON(fiber.Map{"message": "subscribed_successfully", "topic": topic})
+}
+{{- end }}
+
+{{- if index $eps "GetUsersWithTokens" }}
+// GetUsersWithTokens returns all users that have FCM tokens.
+// @Summary Get users with FCM tokens
+// @Tags FCM
+// @Produce json
+// @Param page query int false "Page" default(1)
+// @Param page_size query int false "Page size" default(10)
+// @Success 200 {object} map[string]interface{}
+// @Router {{ path_join (or2 $fcm.Controller.BasePath "/api") "/fcm-users" }} [get]
+func (h *FCMController) GetUsersWithTokens(c fiber.Ctx) error {
+        // TODO: implement user listing with FCM token filter via h.Store (sqlc)
+        return c.JSON(fiber.Map{"users": []interface{}{}, "count": 0})
+}
+{{- end }}
+{{- end }}

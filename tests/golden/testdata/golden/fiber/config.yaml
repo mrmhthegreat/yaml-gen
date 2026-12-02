@@ -1,0 +1,32 @@
+# Every key is an env-var NAME — config.go reads these via viper.
+
+# --- Database ---
+DATABASE_URL: "postgres://user:password@localhost:5432/dbname?sslmode=disable"
+# --- Redis ---
+REDIS_ADDR: "localhost:6379"
+REDIS_PASSWORD: ""
+REDIS_DB: "0"
+# --- JWT ---
+JWT_SECRET: "change-me-to-a-very-long-random-secret"
+# --- Session ---
+SESSION_SECRET: "change-me-session-secret"
+SESSION_SECRET: "change-me-cookies-secret"
+# --- SMTP Email ---
+SMTP_HOST: "smtp.gmail.com"
+SMTP_PORT: "587"
+SMTP_EMAIL: "your-email@gmail.com"
+SMTP_EMAIL_PASSWORD: "your-app-password"
+# --- IMAP ---
+IMAP_HOST: "imap.gmail.com"
+IMAP_PORT: "993"
+IMAP_EMAIL: "your-email@gmail.com"
+IMAP_PASSWORD: "your-app-password"
+# --- FCM ---
+FCM_CREDENTIALS_PATH: "./serviceAccountKey.json"
+FCM_PROJECT_ID: "your-firebase-project-id"
+# --- Storage ---
+STORAGE_PROVIDER: "local"
+
+# --- Server ---
+PORT: "3000"
+RUN_MIGRATIONS: "true"

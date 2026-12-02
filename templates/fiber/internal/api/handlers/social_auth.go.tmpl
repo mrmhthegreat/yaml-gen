@@ -1,0 +1,476 @@
+
+{{- $auth := .Auth -}}
+{{- $repoVar := .RepoVar -}}
+{{- $apiAuth := .Middleware.APIAuth -}}
+{{- $webAuth := .Middleware.WebAuth -}}
+{{- $globalSession := .Session -}}
+{{- $rbac := .RBAC -}}
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+{{- $model := .UserModel -}}
+{{- $social := $auth.SocialAuth -}}
+{{- $googleEnabled := false -}}
+{{- $facebookEnabled := false -}}
+{{- range $name, $p := $social -}}
+{{- if and $p.Enabled (eq $name "google") }}{{- $googleEnabled = true -}}{{- end -}}
+{{- if and $p.Enabled (eq $name "facebook") }}{{- $facebookEnabled = true -}}{{- end -}}
+{{- end }}
+
+{{- $hasWebFlow := false -}}
+{{- range $name, $p := $social -}}
+{{- if and $p.Enabled $p.Endpoints.Web.Enabled }}{{- $hasWebFlow = true -}}{{- end -}}
+{{- end }}
+
+package handlers
+
+import (
+        "encoding/json"
+        "fmt"
+        "log"
+        "net/http"
+        "os"
+
+        "github.com/gofiber/fiber/v3"
+{{- if $hasWebFlow }}
+        "github.com/gofiber/fiber/v3/middleware/session"
+{{- end }}
+        "github.com/spf13/viper"
+        "golang.org/x/oauth2"
+        "golang.org/x/oauth2/facebook"
+        "golang.org/x/oauth2/google"
+
+        jwtpkg "{{ $paths.JWT }}"
+        resppkg "{{ $paths.Response }}"
+        utilspkg "{{ $cfg.Project.Module }}/pkg/utils"
+        errorspkg "{{ $cfg.Project.Module }}/pkg/errors"
+        repopkg "{{ $paths.Repository }}"
+        dbpkg "{{ $paths.DB }}"
+
+        dtopkg "{{ $paths.DTO }}"
+        authpkg "{{ $cfg.Project.Module }}/pkg/auth"
+)
+
+type SocialAuthHandler struct {
+        Store *repopkg.Store
+
+}
+
+// NewSocialAuthHandler creates a new SocialAuthHandler
+func NewSocialAuthHandler(store *repopkg.Store,) *SocialAuthHandler {
+        return &SocialAuthHandler{
+                Store: store,
+        }
+}
+
+{{- if $googleEnabled }}
+// Google OAuth Configuration
+var googleOauthConfig = &oauth2.Config{
+        ClientID:     viper.GetString("{{ $social.google.ClientIDEnv }}"),
+        ClientSecret: viper.GetString("{{ $social.google.ClientSecretEnv }}"),
+        RedirectURL:  viper.GetString("{{ $social.google.RedirectURLEnv }}"),
+        Scopes:       []string{"https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/userinfo.profile"},
+        Endpoint:     google.Endpoint,
+}
+{{- if $social.google.Endpoints.API.Enabled }}
+// GoogleLogin handles Google OAuth login (for mobile/SPA - accepts ID token)
+// @Summary Google OAuth login
+// @Description Login with Google ID token
+// @Tags Social Authentication
+// @Accept json
+// @Produce json
+// @Param input body dtopkg.GoogleLoginInput true "Google ID token"
+// @Success 200 {object} resppkg.AuthUserResponse "Login successful"
+// @Failure 400 {object} resppkg.ErrorResponse "Invalid token"
+// @Failure 500 {object} resppkg.ErrorResponse "Internal server error"
+// @Router /api/auth/google [post]
+func (h *SocialAuthHandler) GoogleLogin(c fiber.Ctx) error {
+        var input dtopkg.GoogleLoginInput
+        if err := c.Bind().Body(&input); err != nil {
+                return errorspkg.SendError(c, fiber.StatusBadRequest, "invalid_json")
+        }
+
+        // Verify Google ID token
+        googleUser, err := utilspkg.VerifyGoogleIDToken(input.Token)
+        if err != nil {
+                log.Printf("Error verifying Google token: %v", err)
+                return errorspkg.SendError(c, fiber.StatusBadRequest, "invalid_google_token")
+        }
+        ctx := c.Context()
+
+
+
+        // Try to find existing user by Google ID
+        user, err := h.Store.Auth{{ $social.google.RepositoryMethod }}(ctx, {{ if index .SocialIsPointer "google_id" }}&{{ end }}googleUser.ID)
+        if err != nil {
+                // User doesn't exist - create new user
+                user, err = h.Store.{{ (index .SocialCreate "google").Query }}(ctx, dbpkg.{{ (index .SocialCreate "google").Query }}Params{
+{{- range (index .SocialCreate "google").Assigns }}
+                        {{ .Param }}: {{ .Expr }},
+{{- end }}
+                })
+                if err != nil {
+                        log.Printf("Error creating Google user: %v", err)
+                        return errorspkg.SendError(c, fiber.StatusInternalServerError, "user_creation_failed")
+                }
+        }
+
+        // Generate JWT tokens
+{{- if $apiAuth.Enabled }}
+        jwtPayload := jwtpkg.TokenPayload{
+                UserID: user.ID,
+{{- if or $auth.EmailPassword.Enabled (or $googleEnabled $facebookEnabled) }}
+                Email:  user.Email,
+{{- end }}
+{{- if and $rbac $rbac.Enabled }}
+                Role:   string(user.Role),
+{{- end }}
+{{- if $auth.EmailVerification.Enabled }}
+                Verified: true, // Social auth emails are typically verified
+{{- end }}
+{{- range $apiAuth.Claims }}
+{{- if not (or (or (eq .Name "user_id") (eq .Name "email")) (or (eq .Name "role") (eq .Name "verified"))) }}
+{{- $fieldName := go_field .Name }}
+                {{ $fieldName }}: {{ if or (eq .Type "int") (eq .Type "int32") (eq .Type "int64") (eq .Type "uint") (eq .Type "uint32") (eq .Type "uint64") (eq .Type "float64") (eq .Type "float32") }}{{ .Type }}(user.{{ $fieldName }}){{ else }}user.{{ $fieldName }}{{ end }},
+{{- end }}
+{{- end }}
+        }
+
+        token, err := jwtpkg.GenerateJWT(jwtPayload)
+        if err != nil {
+                return errorspkg.SendError(c, fiber.StatusInternalServerError, "token_generation_failed")
+        }
+
+{{- if and $apiAuth.Enabled $apiAuth.RefreshToken.Enabled }}
+        refreshToken, err := jwtpkg.GenerateRefreshJWT(jwtPayload)
+        if err != nil {
+                return errorspkg.SendError(c, fiber.StatusInternalServerError, "token_generation_failed")
+        }
+{{- end }}
+{{- end }}
+
+        return c.JSON(resppkg.AuthUserResponse{
+{{- if $apiAuth.Enabled }}
+                Token: token,
+{{- if and $apiAuth.Enabled $apiAuth.RefreshToken.Enabled }}
+                RefreshToken: refreshToken,
+{{- end }}
+{{- end }}
+{{- if $auth.EmailVerification.Enabled }}
+                Verified: true,
+{{- end }}
+        })
+}
+{{- end }}
+{{- if $social.google.Endpoints.Web.Enabled }}
+// GoogleLoginWeb initiates Google OAuth flow (for web)
+// @Summary Initiate Google OAuth (Web)
+// @Description Redirects to Google OAuth consent screen
+// @Tags Social Authentication
+// @Router {{ path_join $auth.WebAuth.Endpoints.BasePath "/google/login" }} [get]
+func (h *SocialAuthHandler) GoogleLoginWeb(c fiber.Ctx) error {
+        // Generate a random state and store it in session to prevent CSRF
+        state := utilspkg.GenerateRandomState()
+
+{{- if and $globalSession $globalSession.Enabled }}
+        sess := session.FromContext(c)
+        sess.Set("oauth_state", state)
+{{- end }}
+        url := googleOauthConfig.AuthCodeURL(state, oauth2.AccessTypeOffline)
+        return c.Redirect().To(url)
+}
+
+// GoogleCallbackWeb handles Google OAuth callback (for web)
+// @Summary Google OAuth callback (Web)
+// @Description Handles Google OAuth redirect and creates session
+// @Tags Social Authentication
+// @Router {{ path_join $social.google.Endpoints.Web.CallbackPath "" }} [get]
+func (h *SocialAuthHandler) GoogleCallbackWeb(c fiber.Ctx) error {
+        code := utilspkg.Query[string](c, "code")
+        // Verify state to prevent CSRF
+{{- if and $globalSession $globalSession.Enabled }}
+        state := utilspkg.Query[string](c, "state")
+        sess := session.FromContext(c)
+        storedState, _ := sess.Get("oauth_state").(string)
+        if state == "" || state != storedState {
+                return c.Redirect().To("/login?error=invalid_state")
+        }
+        sess.Set("oauth_state", nil)
+{{- end }}
+
+        // Exchange code for token
+        token, err := googleOauthConfig.Exchange(c.Context(), code)
+        if err != nil {
+                log.Printf("Error exchanging code: %v", err)
+                return c.Redirect().To("/login?error=oauth_failed")
+        }
+
+        // Get user info from Google
+        client := googleOauthConfig.Client(c.Context(), token)
+        resp, err := client.Get("https://www.googleapis.com/oauth2/v2/userinfo")
+        if err != nil {
+                log.Printf("Error getting user info: %v", err)
+                return c.Redirect().To("/login?error=oauth_failed")
+        }
+        defer resp.Body.Close()
+
+        var googleUser struct {
+                ID      string `json:"id"`
+                Email   string `json:"email"`
+                Name    string `json:"name"`
+                Picture string `json:"picture"`
+        }
+        if err := json.NewDecoder(resp.Body).Decode(&googleUser); err != nil {
+                log.Printf("Error decoding user info: %v", err)
+                return c.Redirect().To("/login?error=oauth_failed")
+        }
+        ctx := c.Context()
+
+
+        // Find or create user
+        user, err := h.Store.Auth{{ $social.google.RepositoryMethod }}(ctx, {{ if index .SocialIsPointer "google_id" }}&{{ end }}googleUser.ID)
+        if err != nil {
+                user, err = h.Store.{{ (index .SocialCreate "google").Query }}(ctx, dbpkg.{{ (index .SocialCreate "google").Query }}Params{
+{{- range (index .SocialCreate "google").Assigns }}
+                        {{ .Param }}: {{ .Expr }},
+{{- end }}
+                })
+                if err != nil {
+                        log.Printf("Error creating user: %v", err)
+                        return c.Redirect().To("/login?error=user_creation_failed")
+                }
+        }
+
+        // Set session for web flow
+{{- if and $globalSession $globalSession.Enabled }}
+        sess.Destroy()
+        sess.Set("authenticated", true)
+        sess.Set("user_id", user.ID)
+{{- if $auth.EmailVerification.Enabled }}
+        sess.Set("is_verified", true) // Google accounts are pre-verified
+{{- end }}
+{{- if and $rbac $rbac.Enabled }}
+        sess.Set("role", string(user.Role))
+{{- end }}
+{{- if or $auth.EmailPassword.Enabled (or $googleEnabled $facebookEnabled) }}
+        sess.Set("email", user.Email)
+{{- end }}
+{{- if and $webAuth.Enabled $webAuth.Claims }}
+{{- range $webAuth.Claims }}
+{{- if not (or (or (eq .Name "user_id") (eq .Name "role")) (or (or (eq .Name "is_verified") (eq .Name "authenticated")) (or (eq .Name "verified") (eq .Name "email")))) }}
+{{- $fieldName := go_field .Name }}
+        sess.Set("{{ .Name }}", user.{{ $fieldName }})
+{{- end }}
+{{- end }}
+{{- end }}
+{{- else }}
+        fmt.Println(user)
+{{- end }}
+        return c.Redirect().To("{{ $social.google.SuccessRedirect }}")
+}
+{{- end }}
+{{- end }}
+
+{{- if $facebookEnabled }}
+// Facebook OAuth Configuration
+var facebookOauthConfig = &oauth2.Config{
+        ClientID:     viper.GetString("{{ $social.facebook.ClientIDEnv }}"),
+        ClientSecret: viper.GetString("{{ $social.facebook.ClientSecretEnv }}"),
+        RedirectURL:  viper.GetString("{{ $social.facebook.RedirectURLEnv }}"),
+        Scopes:       []string{"email", "public_profile"},
+        Endpoint:     facebook.Endpoint,
+}
+{{- if $social.facebook.Endpoints.API.Enabled }}
+// FacebookLogin handles Facebook OAuth login (for mobile/SPA)
+// @Summary Facebook OAuth login
+// @Description Login with Facebook access token
+// @Tags Social Authentication
+// @Accept json
+// @Produce json
+// @Param input body dtopkg.FacebookLoginInput true "Facebook access token"
+// @Success 200 {object} resppkg.AuthUserResponse "Login successful"
+// @Failure 400 {object} resppkg.ErrorResponse "Invalid token"
+// @Failure 500 {object} resppkg.ErrorResponse "Internal server error"
+// @Router /api/auth/facebook [post]
+func (h *SocialAuthHandler) FacebookLogin(c fiber.Ctx) error {
+        var input dtopkg.FacebookLoginInput
+        if err := c.Bind().Body(&input); err != nil {
+                return errorspkg.SendError(c, fiber.StatusBadRequest, "invalid_json")
+        }
+
+        // Verify Facebook access token and get user info
+        resp, err := http.Get(fmt.Sprintf("https://graph.facebook.com/me?fields=id,email,name&access_token=%s", input.AccessToken))
+        if err != nil {
+                log.Printf("Error verifying Facebook token: %v", err)
+                return errorspkg.SendError(c, fiber.StatusBadRequest, "invalid_facebook_token")
+        }
+        defer resp.Body.Close()
+
+        var facebookUser struct {
+                ID    string `json:"id"`
+                Email string `json:"email"`
+                Name  string `json:"name"`
+        }
+        if err := json.NewDecoder(resp.Body).Decode(&facebookUser); err != nil {
+                return errorspkg.SendError(c, fiber.StatusBadRequest, "invalid_facebook_response")
+        }
+        ctx := c.Context()
+
+
+        // Try to find existing user
+        user, err := h.Store.Auth{{ $social.facebook.RepositoryMethod }}(ctx, {{ if index .SocialIsPointer "facebook_id" }}&{{ end }}facebookUser.ID)
+        if err != nil {
+                // Create new user
+                user, err = h.Store.{{ (index .SocialCreate "facebook").Query }}(ctx, dbpkg.{{ (index .SocialCreate "facebook").Query }}Params{
+{{- range (index .SocialCreate "facebook").Assigns }}
+                        {{ .Param }}: {{ .Expr }},
+{{- end }}
+                })
+                if err != nil {
+                        log.Printf("Error creating Facebook user: %v", err)
+                        return errorspkg.SendError(c, fiber.StatusInternalServerError, "user_creation_failed")
+                }
+        }
+
+        // Generate tokens
+{{- if $apiAuth.Enabled }}
+        jwtPayload := jwtpkg.TokenPayload{
+                UserID: user.ID,
+{{- if or $auth.EmailPassword.Enabled (or $googleEnabled $facebookEnabled) }}
+                Email:  user.Email,
+{{- end }}
+{{- if and $rbac $rbac.Enabled }}
+                Role:   string(user.Role),
+{{- end }}
+{{- if $auth.EmailVerification.Enabled }}
+                Verified: true, // Social auth emails are typically verified
+{{- end }}
+{{- range $apiAuth.Claims }}
+{{- if not (or (or (eq .Name "user_id") (eq .Name "email")) (or (eq .Name "role") (eq .Name "verified"))) }}
+{{- $fieldName := go_field .Name }}
+                {{ $fieldName }}: {{ if or (eq .Type "int") (eq .Type "int32") (eq .Type "int64") (eq .Type "uint") (eq .Type "uint32") (eq .Type "uint64") (eq .Type "float64") (eq .Type "float32") }}{{ .Type }}(user.{{ $fieldName }}){{ else }}user.{{ $fieldName }}{{ end }},
+{{- end }}
+{{- end }}
+        }
+
+        token, err := jwtpkg.GenerateJWT(jwtPayload)
+        if err != nil {
+                return errorspkg.SendError(c, fiber.StatusInternalServerError, "token_generation_failed")
+        }
+
+{{- if and $apiAuth.Enabled $apiAuth.RefreshToken.Enabled }}
+        refreshToken, err := jwtpkg.GenerateRefreshJWT(jwtPayload)
+        if err != nil {
+                return errorspkg.SendError(c, fiber.StatusInternalServerError, "token_generation_failed")
+        }
+{{- end }}
+{{- end }}
+
+        return c.JSON(resppkg.AuthUserResponse{
+{{- if $apiAuth.Enabled }}
+                Token: token,
+{{- if and $apiAuth.Enabled $apiAuth.RefreshToken.Enabled }}
+                RefreshToken: refreshToken,
+{{- end }}
+{{- end }}
+{{- if $auth.EmailVerification.Enabled }}
+                Verified: true,
+{{- end }}
+        })
+}
+{{- end }}
+{{- if $social.facebook.Endpoints.Web.Enabled }}
+// FacebookLoginWeb initiates Facebook OAuth flow (for web)
+// @Summary Initiate Facebook OAuth (Web)
+// @Description Redirects to Facebook OAuth consent screen
+// @Tags Social Authentication
+// @Router {{ path_join $auth.WebAuth.Endpoints.BasePath "/facebook/login" }} [get]
+func (h *SocialAuthHandler) FacebookLoginWeb(c fiber.Ctx) error {
+        state := utilspkg.GenerateRandomState()
+{{- if and $globalSession $globalSession.Enabled }}
+        sess := session.FromContext(c)
+        sess.Set("oauth_state", state)
+{{- end }}
+        url := facebookOauthConfig.AuthCodeURL(state)
+        return c.Redirect().To(url)
+}
+
+// FacebookCallbackWeb handles Facebook OAuth callback (for web)
+// @Summary Facebook OAuth callback (Web)
+// @Description Handles Facebook OAuth redirect
+// @Tags Social Authentication
+// @Router {{ path_join $social.facebook.Endpoints.Web.CallbackPath "" }} [get]
+func (h *SocialAuthHandler) FacebookCallbackWeb(c fiber.Ctx) error {
+        code := utilspkg.Query[string](c, "code")
+
+        // Exchange code for token
+        token, err := facebookOauthConfig.Exchange(c.Context(), code)
+        if err != nil {
+                return c.Redirect().To("/login?error=oauth_failed")
+        }
+
+        // Get user info
+        client := facebookOauthConfig.Client(c.Context(), token)
+        resp, err := client.Get("https://graph.facebook.com/me?fields=id,email,name")
+        if err != nil {
+                return c.Redirect().To("/login?error=oauth_failed")
+        }
+        defer resp.Body.Close()
+
+        var facebookUser struct {
+                ID    string `json:"id"`
+                Email string `json:"email"`
+                Name  string `json:"name"`
+        }
+        if err := json.NewDecoder(resp.Body).Decode(&facebookUser); err != nil {
+                return c.Redirect().To("/login?error=oauth_failed")
+        }
+        ctx := c.Context()
+
+
+        // Find or create user
+        user, err := h.Store.Auth{{ $social.facebook.RepositoryMethod }}(ctx, {{ if index .SocialIsPointer "facebook_id" }}&{{ end }}facebookUser.ID)
+        if err != nil {
+                user, err = h.Store.{{ (index .SocialCreate "facebook").Query }}(ctx, dbpkg.{{ (index .SocialCreate "facebook").Query }}Params{
+{{- range (index .SocialCreate "facebook").Assigns }}
+                        {{ .Param }}: {{ .Expr }},
+{{- end }}
+                })
+                if err != nil {
+                        return c.Redirect().To("/login?error=user_creation_failed")
+                }
+        }
+
+        // Set session for web flow
+{{- if and $globalSession $globalSession.Enabled }}
+        sess := session.FromContext(c)
+        if sess != nil {
+                return c.Redirect().To("/login?error=session_error")
+        }
+        sess.Destroy()
+        sess.Set("authenticated", true)
+        sess.Set("user_id", user.ID)
+{{- if $auth.EmailVerification.Enabled }}
+        sess.Set("is_verified", true) // Facebook accounts are pre-verified
+{{- end }}
+{{- if and $rbac $rbac.Enabled }}
+        sess.Set("role", string(user.Role))
+{{- end }}
+{{- if or $auth.EmailPassword.Enabled (or $googleEnabled $facebookEnabled) }}
+        sess.Set("email", user.Email)
+{{- end }}
+{{- if and $webAuth.Enabled $webAuth.Claims }}
+{{- range $webAuth.Claims }}
+{{- if not (or (or (eq .Name "user_id") (eq .Name "role")) (or (or (eq .Name "is_verified") (eq .Name "authenticated")) (or (eq .Name "verified") (eq .Name "email")))) }}
+{{- $fieldName := go_field .Name }}
+        sess.Set("{{ .Name }}", user.{{ $fieldName }})
+{{- end }}
+{{- end }}
+{{- end }}
+{{- else }}
+        fmt.Println(user)
+{{- end }}
+
+        return c.Redirect().To("{{ $social.facebook.SuccessRedirect }}")
+}
+{{- end }}
+{{- end }}

@@ -1,0 +1,9 @@
+{{template "head" .}}
+{{template "topbar" .}}
+<main id="main" class="notfound wrap">
+  <p class="eyebrow">404</p>
+  <h1>That page doesn’t exist</h1>
+  <p>It may have moved. Try the documentation home or search for what you need.</p>
+  <p><a class="btn primary" href="{{.Root}}docs/">Go to the docs</a></p>
+</main>
+{{template "searchmodal" .}}

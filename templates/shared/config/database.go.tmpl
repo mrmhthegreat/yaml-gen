@@ -1,0 +1,151 @@
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+
+package config
+
+import (
+        "context"
+        "log"
+        "os"
+        "time"
+
+        "github.com/spf13/viper"
+        "go.uber.org/zap"
+        repopkg "{{ $paths.Repository }}"
+
+{{- if and $cfg.FCM $cfg.FCM.Enabled }}
+        firebase "firebase.google.com/go/v4"
+        "google.golang.org/api/option"
+{{- end }}
+)
+
+{{- if and $cfg.FCM $cfg.FCM.Enabled }}
+func InitializeFirebaseApp() (*firebase.App, error) {
+        ctx := context.Background()
+        opt := option.WithCredentialsFile(viper.GetString("{{ $cfg.FCM.CredentialsPathEnv }}"))
+        c := &firebase.Config{ProjectID: viper.GetString("{{ $cfg.FCM.ProjectIDEnv }}")}
+        app, err := firebase.NewApp(ctx, c, opt)
+        if  err!=nil  {
+                return nil, err
+        }
+        return app, nil
+}
+{{- end }}
+
+// Global service instances — NO GORM.
+var (
+{{- if and $cfg.FCM $cfg.FCM.Enabled }}
+        FCM    *firebase.App
+{{- end }}
+        LOGGER *zap.Logger
+        // Store is the sqlc repository Store (wraps a *pgxpool.Pool).
+        // Replaces the old `DB *gorm.DB` global.
+        Store  *repopkg.Store
+)
+
+func setDefaults() {
+        viper.SetDefault("{{ .Database.URLEnv }}", "")
+{{- if and $cfg.Redis $cfg.Redis.Enabled }}
+        viper.SetDefault("{{ $cfg.Redis.HostEnv }}", "localhost:6379")
+{{- end }}
+{{- if and $cfg.Email $cfg.Email.Enabled }}
+        viper.SetDefault("{{ $cfg.Email.SMTPUserEnv }}", "")
+        viper.SetDefault("{{ $cfg.Email.SMTPPasswordEnv }}", "")
+        viper.SetDefault("{{ $cfg.Email.SMTPHostEnv }}", "")
+        viper.SetDefault("{{ $cfg.Email.SMTPPortEnv }}", 587)
+{{- end }}
+{{- if and $cfg.Session $cfg.Session.Enabled }}
+        viper.SetDefault("{{ $cfg.Session.SecretKeyEnv }}", "")
+{{- end }}
+{{- if and $cfg.Storage $cfg.Storage.Enabled }}
+        viper.SetDefault("{{ $cfg.Storage.ProviderEnv }}", "local")
+{{- end }}
+        viper.SetDefault("RUN_MIGRATIONS", true)
+}
+
+func populateFromViper(cfg *Config) {
+{{- if and $cfg.Session $cfg.Session.Enabled }}
+        cfg.Session.SecretKey = viper.GetString("{{ $cfg.Session.SecretKeyEnv }}")
+        cfg.Session.CookiesSecret = viper.GetString("{{ or2 $cfg.Session.CookiesSecretKeyEnv "COOKIES_SECRET_KEY" }}")
+{{- end }}
+{{- if and $cfg.Redis $cfg.Redis.Enabled }}
+        cfg.Redis.Host = viper.GetString("{{ $cfg.Redis.HostEnv }}")
+        cfg.Redis.Password = viper.GetString("{{ $cfg.Redis.PasswordEnv }}")
+        cfg.Redis.DB = viper.GetInt("{{ $cfg.Redis.DBEnv }}")
+        cfg.Redis.SessionAddr = viper.GetString("{{ $cfg.Redis.SessionAddrEnv }}")
+{{- end }}
+{{- if and $cfg.FCM $cfg.FCM.Enabled }}
+        cfg.FCM.FilePath = viper.GetString("{{ $cfg.FCM.CredentialsPathEnv }}")
+        cfg.FCM.ProjectID = viper.GetString("{{ $cfg.FCM.ProjectIDEnv }}")
+        cfg.FCM.AdminTopic = viper.GetString("{{ $cfg.FCM.AdminTopicEnv }}")
+{{- end }}
+{{- if $cfg.Authentication  }}
+{{- range $name, $p := $cfg.Authentication.SocialAuth }}
+{{- if and $p.Enabled (eq $name "google") }}
+        cfg.GoogleOAuth.ClientID = viper.GetString("{{ $p.ClientIDEnv }}")
+        cfg.GoogleOAuth.ClientSecret = viper.GetString("{{ $p.ClientSecretEnv }}")
+        cfg.GoogleOAuth.RedirectURL = viper.GetString("{{ $p.RedirectURLEnv }}")
+{{- else if and $p.Enabled (eq $name "facebook") }}
+        cfg.FacebookOAuth.ClientID = viper.GetString("{{ $p.ClientIDEnv }}")
+        cfg.FacebookOAuth.ClientSecret = viper.GetString("{{ $p.ClientSecretEnv }}")
+        cfg.FacebookOAuth.RedirectURL = viper.GetString("{{ $p.RedirectURLEnv }}")
+{{- end }}
+{{- end }}
+{{- end }}
+
+        // MiddlewareSecrets — resolves every distinct secret_key_env.
+{{- if $cfg.Middleware }}
+{{- range $cfg.Middleware.Definitions }}
+{{- if and (or (or (eq .Type "jwt") (eq .Type "api_key")) (eq .Type "signature")) .SecretKeyEnv }}
+        cfg.MiddlewareSecrets["{{ .SecretKeyEnv }}"] = viper.GetString("{{ .SecretKeyEnv }}")
+{{- else if eq .Type "combined" }}
+{{- range .Components }}
+{{- if .SecretKeyEnv }}
+        cfg.MiddlewareSecrets["{{ .SecretKeyEnv }}"] = viper.GetString("{{ .SecretKeyEnv }}")
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- if and $cfg.FCM $cfg.FCM.Enabled }}
+        var err error
+        FCM, err = InitializeFirebaseApp()
+        if  err!=nil  {
+                LOGGER.Fatal("Failed to initialize Firebase")
+        }
+{{- end }}
+}
+
+// InitDB opens a pgx connection pool and creates the sqlc Store.
+// NO GORM — uses pgxpool + repopkg.NewStore.
+func InitDB() {
+        var err error
+        LOGGER, err = zap.NewProduction()
+        if err != nil {
+                log.Fatal("Failed to initialize logger")
+        }
+        defer LOGGER.Sync()
+
+        dsn := viper.GetString("{{ .Database.URLEnv }}")
+        if dsn == "" {
+                log.Fatal("{{ .Database.URLEnv }} not set")
+        }
+
+        ctx := context.Background()
+        Store, err = repopkg.NewStore(ctx, dsn)
+        if  err!=nil  {
+                LOGGER.Fatal("Failed to connect to database", zap.Error(err))
+                os.Exit(2)
+        }
+
+        // Configure pool limits.
+        Store.Pool.Config().MaxConns = {{ .Database.MaxOpenConns }}
+        Store.Pool.Config().MinConns = {{ .Database.MaxIdleConns }}
+        Store.Pool.Config().MaxConnLifetime = {{ or2 (printf "%s" .Database.ConnMaxLifetime) "5 * time.Minute" }}
+
+        // NO AutoMigrate — sqlc uses schema files (schema_*.sql).
+        // Apply schema files manually: psql -f internal/db/schema/schema.sql
+        LOGGER.Info("✅ Database connected (sqlc + pgx, no GORM)")
+        _ = time.Now
+}

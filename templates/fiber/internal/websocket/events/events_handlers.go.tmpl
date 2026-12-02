@@ -1,0 +1,66 @@
+{{- $uid := .UserIDType -}}
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+{{- if .WebSocket.Enabled -}}
+{{- if eq .WebSocket.HandlerType "dedicated" -}}
+
+package event
+
+import (
+	"log"
+  "github.com/gofiber/fiber/v3"
+    "github.com/gofiber/contrib/v3/websocket"
+
+	repopkg "{{ $paths.Repository }}"
+	ws "{{ $cfg.Project.Module }}/internal/websocket"
+)
+
+type EventsHandlers struct {
+	Store *repopkg.Store
+}
+
+func NewEventsHandlers(store *repopkg.Store) *EventsHandlers {
+	return &EventsHandlers{Store: store}
+}
+
+func (h *EventsHandlers) EventsWebSocketHandler(c *websocket.Conn) {
+	userID, err := ws.AuthenticateDedicatedWS(c)
+	if err != nil {
+		_ = c.WriteJSON(fiber.Map{"error": err.Error()})
+		c.Close()
+		return
+	}
+	safeConn := ws.NewSafeConn(c)
+	for {
+		var msg map[string]interface{}
+		if err := safeConn.ReadJSON(&msg); err != nil {
+			break
+		}
+		eventType, _ := msg["type"].(string)
+		log.Printf("EventsWebSocketHandler: event %s from user %v", eventType, userID)
+		msg["type"] = eventType
+		msg["sender_id"] = userID
+{{- range .Events }}
+{{- if and (ne .HandlerType "chat_message") (ne .HandlerType "custom") }}
+		if eventType == "{{ .Name }}" {
+{{- range .BroadcastTo }}
+{{- if eq . "all" }}
+			BroadcastAll(msg)
+{{- else if eq . "admins" }}
+			ws.BroadcastToAllRoles(msg)
+{{- else if eq . "user" }}
+			if targetID, ok := msg["target_id"].({{ $uid.GoType }}); ok {
+				if ws.BroadcastRegistry.User != nil {
+					ws.BroadcastRegistry.User.BroadcastToUser(targetID, msg)
+				}
+			}
+{{- end }}
+{{- end }}
+			_ = safeConn.WriteJSON(fiber.Map{"success": true, "event": "{{ .Name }}"})
+		}
+{{- end }}
+{{- end }}
+	}
+}
+{{- end }}
+{{- end }}

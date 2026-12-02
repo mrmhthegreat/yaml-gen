@@ -1,0 +1,14 @@
+{{- $T := .NotificationTable -}}
+CREATE TABLE IF NOT EXISTS {{ $T.Name }} (
+{{- range $T.SQLColumns -}}
+	{{ .ColumnQ }} {{ if .AutoInc }}BIGSERIAL{{ else }}{{ .SQLType }}{{ end }}{{ if .NotNull }} NOT NULL{{ end }}{{ if .Default }} DEFAULT {{ .Default }}{{ end }}{{ if .Ref }} REFERENCES {{ .Ref.Table }}(id) ON DELETE {{ .Ref.OnDelete }}{{ end }}{{ if .PK }} PRIMARY KEY{{ end }},
+{{ end -}}
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	deleted_at TIMESTAMPTZ
+);
+{{- range $T.SQLColumns -}}
+{{- if and .Index (not .PK) }}
+CREATE INDEX IF NOT EXISTS idx_{{ $T.Name }}_{{ .Column }} ON {{ $T.Name }} ({{ .ColumnQ }});
+{{- end -}}
+{{- end }}

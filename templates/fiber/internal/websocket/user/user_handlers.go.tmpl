@@ -1,0 +1,33 @@
+{{- $cfg := .Config -}}
+{{- if .WebSocket.Enabled -}}
+{{- if eq .WebSocket.HandlerType "dedicated" -}}
+
+package user
+
+import (
+	  "github.com/gofiber/fiber/v3"
+    "github.com/gofiber/contrib/v3/websocket"
+
+	ws "{{ $cfg.Project.Module }}/internal/websocket"
+)
+
+func UserWebSocketHandler(c *websocket.Conn) {
+	userID, err := ws.AuthenticateDedicatedWS(c)
+	if err != nil {
+		_ = c.WriteJSON(fiber.Map{"error": err.Error()})
+		c.Close()
+		return
+	}
+	safeConn := ws.NewSafeConn(c)
+	_ = safeConn
+	_ = userID
+	for {
+		var msg map[string]interface{}
+		if err := safeConn.ReadJSON(&msg); err != nil {
+			break
+		}
+		_ = msg
+	}
+}
+{{- end }}
+{{- end }}

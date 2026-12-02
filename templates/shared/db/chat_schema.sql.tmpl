@@ -1,0 +1,29 @@
+{{- $C := .ConversationTable -}}
+{{- $M := .MessageTable -}}
+CREATE TABLE IF NOT EXISTS {{ $C.Name }} (
+{{- range $C.SQLColumns -}}
+        {{ .ColumnQ }} {{ if .AutoInc }}BIGSERIAL{{ else }}{{ .SQLType }}{{ end }}{{ if .NotNull }} NOT NULL{{ end }}{{ if .Default }} DEFAULT {{ .Default }}{{ end }}{{ if .Ref }} REFERENCES {{ .Ref.Table }}(id) ON DELETE {{ .Ref.OnDelete }}{{ end }}{{ if .PK }} PRIMARY KEY{{ end }},
+{{ end -}}
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        deleted_at TIMESTAMPTZ
+);
+{{- range $C.SQLColumns -}}
+{{- if and .Index (not .PK) }}
+CREATE INDEX IF NOT EXISTS idx_{{ $C.Name }}_{{ .Column }} ON {{ $C.Name }} ({{ .ColumnQ }});
+{{- end -}}
+{{- end }}
+
+CREATE TABLE IF NOT EXISTS {{ $M.Name }} (
+{{- range $M.SQLColumns -}}
+        {{ .ColumnQ }} {{ if .AutoInc }}BIGSERIAL{{ else }}{{ .SQLType }}{{ end }}{{ if .NotNull }} NOT NULL{{ end }}{{ if .Default }} DEFAULT {{ .Default }}{{ end }}{{ if .Ref }} REFERENCES {{ .Ref.Table }}(id) ON DELETE {{ .Ref.OnDelete }}{{ end }}{{ if .PK }} PRIMARY KEY{{ end }},
+{{ end -}}
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        deleted_at TIMESTAMPTZ
+);
+{{- range $M.SQLColumns -}}
+{{- if and .Index (not .PK) }}
+CREATE INDEX IF NOT EXISTS idx_{{ $M.Name }}_{{ .Column }} ON {{ $M.Name }} ({{ .ColumnQ }});
+{{- end -}}
+{{- end }}

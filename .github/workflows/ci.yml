@@ -1,0 +1,93 @@
+name: CI
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: {go-version-file: go.mod}
+      - run: go vet ./...
+      - run: go test ./... -race -count=1 -coverprofile=coverage.out
+      - name: gofmt
+        if: matrix.os == 'ubuntu-latest'
+        run: test -z "$(gofmt -l . | grep -v '^generated/')" || (gofmt -l . && exit 1)
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: {go-version-file: go.mod}
+      - uses: golangci/golangci-lint-action@v8
+        with: {version: v2.15.0}
+
+  docs:
+    name: Build docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: {go-version-file: go.mod}
+      - run: go run ./cmd/docs
+
+  # Generates a full project for every framework and makes sure it compiles.
+  generate:
+    name: Generate + build (${{ matrix.framework }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [fiber, gin, chi]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: {go-version-file: go.mod}
+      - uses: sqlc-dev/setup-sqlc@v4
+        with: {sqlc-version: "1.30.0"}
+      - name: Generate
+        run: |
+          sed -E "0,/^  framework: .*/s//  framework: ${{ matrix.framework }}/" m.yaml > /tmp/m.yaml
+          go run ./cmd/generator --config /tmp/m.yaml --generate --output /tmp/out
+      - name: Resolve modules and build
+        env: {GOWORK: "off"}
+        run: |
+          cd /tmp/out/shared && go mod tidy
+          cd ../backend
+          go mod edit -require=sandbox/shared@v0.0.0 -replace=sandbox/shared=../shared
+          go mod tidy
+          go build ./...
+          go vet ./...
+
+  # Renders the generated dashboard pages and drives them in a simulated browser.
+  dashboard-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: {go-version-file: go.mod}
+      - uses: actions/setup-node@v5
+        with: {node-version: "22"}
+      - name: Generate and render pages
+        run: |
+          go run ./cmd/generator --config m.yaml --generate --post-gen=false --output /tmp/out
+          go run ./tests/dashboard_e2e/render /tmp/out/html/templates /tmp/pages
+      - name: Browser test
+        working-directory: tests/dashboard_e2e
+        env: {CRUD_JS: /tmp/out/static/js/crud.js, PAGES: /tmp/pages}
+        run: |
+          npm install --no-audit --no-fund
+          npm test

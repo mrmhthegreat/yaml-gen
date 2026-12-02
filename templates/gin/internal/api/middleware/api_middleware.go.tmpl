@@ -1,0 +1,656 @@
+
+{{- $ctx := . -}}
+{{- $cfg := .Config -}}
+{{- $auth := .Auth -}}
+{{- $mw := .Middleware -}}
+{{- $webAuthMW := $mw.WebAuth -}}
+{{- $session := .Session -}}
+{{- $i18n := .I18N -}}
+{{- $rbac := .RBAC -}}
+{{- $obs := .Observability -}}
+{{- $uid := .UserIDType -}}
+{{- $paths := .Paths -}}
+{{- $apiAuth := $mw.APIAuth -}}
+{{- $repoVar := "authRepo" -}}
+{{- $basePath := .WebAuthBasePath -}}
+
+package middleware
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/base64"
+	"fmt"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+{{- if .NeedsRSA }}
+	"crypto/rsa"
+{{- end }}
+{{- if .NeedsECDSA }}
+	"crypto/ecdsa"
+{{- end }}
+{{- if or .NeedsRSA .NeedsECDSA }}
+	"crypto/x509"
+	"encoding/pem"
+{{- end }}
+
+	"github.com/gin-gonic/gin"
+	limiter "github.com/ulule/limiter/v3"
+	mgin "github.com/ulule/limiter/v3/drivers/middleware/gin"
+	"github.com/ulule/limiter/v3/drivers/store/memory"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/spf13/viper"
+	jwtpkg "{{ $paths.JWT }}"
+	repopkg "{{ $paths.Repository }}"
+{{- if .RBACEnabled }}
+	rbac "{{ $paths.RBAC }}"
+{{- end }}
+
+	utilspkg "{{ $cfg.Project.Module }}/pkg/utils"
+	errorspkg "{{ $cfg.Project.Module }}/pkg/errors"
+	resppkg "{{ $paths.Response }}"
+)
+
+// Store is the sqlc store; routes.SetupRoutes assigns it once (like RBACService).
+var Store *repopkg.Store
+
+// GENERATED from templates/fiber/internal/api/middleware/middleware.go.tmpl by
+// tools/port_middleware.py — edit the Fiber template and re-run the script.
+{{- if and .RBACEnabled .HasUserModel }}
+
+// ============================================
+// DASHBOARD ACCESS CONTROL
+// ============================================
+
+// SmartDashboardRedirect redirects user to their correct dashboard home
+func SmartDashboardRedirectMiddleware(c *gin.Context) {
+        userID := utilspkg.Locals[{{ $uid.GoType }}](c, "user_id")
+        if userID {{ $uid.ZeroCheck }} {
+                c.Redirect(http.StatusFound, "/login"); c.Abort(); return
+        }
+        role := utilspkg.Locals[string](c, "role"); ok := role != ""
+        if !ok {
+                c.Redirect(http.StatusFound, "/login"); c.Abort(); return
+        }
+        dashBase := rbac.GetDashboardBasePath(role)
+        c.Redirect(http.StatusFound, dashBase + "/"); c.Abort(); return
+}
+
+// EnsureCorrectDashboardAccess prevents role-crossing between dashboards
+func EnsureCorrectDashboardAccessMiddleware() gin.HandlerFunc {
+        return func(c *gin.Context) {
+                userID := utilspkg.Locals[{{ $uid.GoType }}](c, "user_id")
+                if userID {{ $uid.ZeroCheck }} {
+                        c.Redirect(http.StatusFound, "/login"); c.Abort(); return
+                }
+                role := utilspkg.Locals[string](c, "role"); ok := role != ""
+                if !ok {
+                        c.Redirect(http.StatusFound, "/login"); c.Abort(); return
+                }
+                correctDashBase := rbac.GetDashboardBasePath(role)
+                currentPath := utilspkg.Path(c)
+{{- range $rbac.Roles }}
+                if strings.HasPrefix(currentPath, "{{ .DashboardPath }}") && role != "{{ .Name }}" {
+                        c.Redirect(http.StatusFound, correctDashBase+"/"); c.Abort(); return
+                }
+{{- end }}
+                c.Next(); return
+        }
+}
+
+// ============================================
+// RBAC PERMISSION CHECKS
+// ============================================
+
+// RequirePerm ensures user has specific permission using RBAC service
+func RequirePerm(key string) gin.HandlerFunc {
+        return func(c *gin.Context) {
+                userID := utilspkg.Locals[{{ $uid.GoType }}](c, "user_id")
+                if userID {{ $uid.ZeroCheck }} {
+                        if strings.HasPrefix(utilspkg.Path(c), "/api/") {
+                                errorspkg.SendError(c, http.StatusUnauthorized, "unauthorized"); c.Abort(); return
+                        }
+                        c.Redirect(http.StatusFound, "/login"); c.Abort(); return
+                }
+                // Prefer role from JWT claims (already in locals), fallback to RBAC service
+                role := utilspkg.Locals[string](c, "role"); hasRole := role != ""
+                if !hasRole && RBACService != nil {
+                        // Only hit DB if claim is missing; this preserves zero-DB-call fast path
+                        store := Store
+                        if store == nil {
+                        	errorspkg.SendError(c, http.StatusInternalServerError, "db_connection_failed"); c.Abort(); return
+                        }
+                        user, err := store.AuthGetUserByID(c.Request.Context(), userID)
+                        if err != nil {
+                                if strings.HasPrefix(utilspkg.Path(c), "/api/") {
+                                        errorspkg.SendError(c, http.StatusUnauthorized, "unauthorized"); c.Abort(); return
+                                }
+                                c.Redirect(http.StatusFound, "/login"); c.Abort(); return
+                        }
+                        role = string(user.Role)
+                }
+                if role == "" {
+                        errorspkg.SendError(c, http.StatusForbidden, "role_not_found"); c.Abort(); return
+                }
+                // If RBAC service exists, use it; otherwise do basic role comparison
+                if RBACService != nil {
+                        has, _ := RBACService.HasPermission(context.Background(), userID, key)
+                        if !has {
+                                if strings.HasPrefix(utilspkg.Path(c), "/api/") {
+                                        errorspkg.SendError(c, http.StatusForbidden, "forbidden"); c.Abort(); return
+                                }
+                                utilspkg.SetHeader(c, "HX-Redirect", "/403")
+                                c.Redirect(http.StatusFound, "/403"); c.Abort(); return
+                        }
+                } else {
+                        // Fallback: super_admin bypass, others denied unless explicitly allowed
+                        if role != "super_admin" {
+                                if strings.HasPrefix(utilspkg.Path(c), "/api/") {
+                                        errorspkg.SendError(c, http.StatusForbidden, "forbidden"); c.Abort(); return
+                                }
+                                utilspkg.SetHeader(c, "HX-Redirect", "/403")
+                                c.Redirect(http.StatusFound, "/403"); c.Abort(); return
+                        }
+                }
+                c.Next(); return
+        }
+}
+
+// RequireAnyPerm ensures user has at least one of the given permissions
+func RequireAnyPerm(keys ...string) gin.HandlerFunc {
+        return func(c *gin.Context) {
+                userID := utilspkg.Locals[{{ $uid.GoType }}](c, "user_id")
+                if userID {{ $uid.ZeroCheck }} {
+                        if strings.HasPrefix(utilspkg.Path(c), "/api/") {
+                                errorspkg.SendError(c, http.StatusUnauthorized, "unauthorized"); c.Abort(); return
+                        }
+                        c.Redirect(http.StatusFound, "/login"); c.Abort(); return
+                }
+                role := utilspkg.Locals[string](c, "role"); hasRole := role != ""
+                if !hasRole && RBACService != nil {
+                        store := Store
+                        if store == nil {
+                        	errorspkg.SendError(c, http.StatusInternalServerError, "db_connection_failed"); c.Abort(); return
+                        }
+                        user, err := store.AuthGetUserByID(c.Request.Context(), userID)
+                        if err != nil {
+                                if strings.HasPrefix(utilspkg.Path(c), "/api/") {
+                                        errorspkg.SendError(c, http.StatusUnauthorized, "unauthorized"); c.Abort(); return
+                                }
+                                c.Redirect(http.StatusFound, "/login"); c.Abort(); return
+                        }
+                        role = string(user.Role)
+                }
+                if role == "" {
+                        errorspkg.SendError(c, http.StatusForbidden, "role_not_found"); c.Abort(); return
+                }
+                if RBACService != nil {
+                        var has bool
+                        for _, key := range keys {
+                                if has, _ = RBACService.HasPermission(context.Background(), userID, key); has {
+                                        c.Next(); return
+                                }
+                        }
+                        if !has {
+                                if strings.HasPrefix(utilspkg.Path(c), "/api/") {
+                                        errorspkg.SendError(c, http.StatusForbidden, "forbidden"); c.Abort(); return
+                                }
+                                utilspkg.SetHeader(c, "HX-Redirect", "/403")
+                                c.Redirect(http.StatusFound, "/403"); c.Abort(); return
+                        }
+                } else {
+                        if role != "super_admin" {
+                                if strings.HasPrefix(utilspkg.Path(c), "/api/") {
+                                        errorspkg.SendError(c, http.StatusForbidden, "forbidden"); c.Abort(); return
+                                }
+                                utilspkg.SetHeader(c, "HX-Redirect", "/403")
+                                c.Redirect(http.StatusFound, "/403"); c.Abort(); return
+                        }
+                }
+                c.Next(); return
+        }
+}
+
+// RequireAllPerms ensures user has all of the given permissions
+func RequireAllPerms(keys ...string) gin.HandlerFunc {
+        return func(c *gin.Context) {
+                userID := utilspkg.Locals[{{ $uid.GoType }}](c, "user_id")
+                if userID {{ $uid.ZeroCheck }} {
+                        if strings.HasPrefix(utilspkg.Path(c), "/api/") {
+                                errorspkg.SendError(c, http.StatusUnauthorized, "unauthorized"); c.Abort(); return
+                        }
+                        c.Redirect(http.StatusFound, "/login"); c.Abort(); return
+                }
+                role := utilspkg.Locals[string](c, "role"); hasRole := role != ""
+                if !hasRole && RBACService != nil {
+                        store := Store
+                        if store == nil {
+                        	errorspkg.SendError(c, http.StatusInternalServerError, "db_connection_failed"); c.Abort(); return
+                        }
+                        user, err := store.AuthGetUserByID(c.Request.Context(), userID)
+                        if err != nil {
+                                if strings.HasPrefix(utilspkg.Path(c), "/api/") {
+                                        errorspkg.SendError(c, http.StatusUnauthorized, "unauthorized"); c.Abort(); return
+                                }
+                                c.Redirect(http.StatusFound, "/login"); c.Abort(); return
+                        }
+                        role = string(user.Role)
+                }
+                if role == "" {
+                        errorspkg.SendError(c, http.StatusForbidden, "role_not_found"); c.Abort(); return
+                }
+                if RBACService != nil {
+                        for _, key := range keys {
+                                has, _ := RBACService.HasPermission(context.Background(), userID, key)
+                                if !has {
+                                        if strings.HasPrefix(utilspkg.Path(c), "/api/") {
+                                                errorspkg.SendError(c, http.StatusForbidden, "forbidden"); c.Abort(); return
+                                        }
+                                        utilspkg.SetHeader(c, "HX-Redirect", "/403")
+                                        c.Redirect(http.StatusFound, "/403"); c.Abort(); return
+                                }
+                        }
+                } else {
+                        if role != "super_admin" {
+                                if strings.HasPrefix(utilspkg.Path(c), "/api/") {
+                                        errorspkg.SendError(c, http.StatusForbidden, "forbidden"); c.Abort(); return
+                                }
+                                utilspkg.SetHeader(c, "HX-Redirect", "/403")
+                                c.Redirect(http.StatusFound, "/403"); c.Abort(); return
+                        }
+                }
+                c.Next(); return
+        }
+}
+{{- end }}
+
+// ============================================
+// RATE LIMITING
+// ============================================
+
+// RateLimitConfig defines rate limiting parameters
+type RateLimitConfig struct {
+	Max        int
+	Expiration time.Duration
+	Key        string
+	// KeyFn builds the bucket key per request (default: the client IP).
+	KeyFn func(c *gin.Context) string
+}
+
+// NewRateLimiter creates a rate limiter middleware (github.com/ulule/limiter, in-memory
+// store: counts are per pod — use its Redis store to share limits between pods).
+func NewRateLimiter(cfg RateLimitConfig) gin.HandlerFunc {
+	window := cfg.Expiration
+	if window <= 0 {
+		window = time.Minute
+	}
+	instance := limiter.New(memory.NewStore(), limiter.Rate{Period: window, Limit: int64(cfg.Max)})
+	return mgin.NewMiddleware(instance,
+		mgin.WithKeyGetter(func(c *gin.Context) string {
+			key := utilspkg.Header(c, "X-Forwarded-For", utilspkg.ClientIP(c))
+			if cfg.KeyFn != nil {
+				key = cfg.KeyFn(c)
+			}
+			return key + ":" + cfg.Key
+		}),
+		mgin.WithLimitReachedHandler(func(c *gin.Context) {
+			errorspkg.SendError(c, http.StatusTooManyRequests, "too_many_requests")
+			c.Abort()
+		}),
+	)
+}
+
+// Pre-defined rate limiters
+var (
+        DefaultLimiter  = RateLimitConfig{Max: 60, Expiration: time.Minute, Key: "gen"}
+        AuthLimiter     = RateLimitConfig{Max: 5, Expiration: time.Minute, Key: "auth"}
+        APIBaseLimiter = RateLimitConfig{Max: 100, Expiration: time.Minute, Key: "api"}
+)
+
+// ============================================
+// DYNAMICALLY GENERATED MIDDLEWARE
+// Generated from config.middleware.definitions
+// ============================================
+{{- if and .AuthEnabled $apiAuth.Enabled }}
+
+
+// ApiAuthMiddleware validates the standard user-auth JWT (from middleware.api_auth).
+func ApiAuthMiddleware() gin.HandlerFunc {
+        return func(c *gin.Context) {
+                // ── Validate User Auth JWT (from authentication config) ──
+                authHeader := utilspkg.Header(c, "{{ or2 $apiAuth.HeaderName "Authorization" }}")
+                if authHeader == "" {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "authorization_missing"); c.Abort(); return
+                }
+{{- $authScheme := or2 $apiAuth.Scheme "Bearer" }}
+{{- if $authScheme }}
+                tokenString := strings.TrimPrefix(authHeader, "{{ $authScheme }} ")
+{{- else }}
+                tokenString := authHeader
+{{- end }}
+
+                userPayload, err := jwtpkg.ValidateToken(tokenString)
+                if err != nil {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "invalid_token"); c.Abort(); return
+                }
+
+                // Push standard auth claims conditionally
+{{- if .AuthEnabled }}
+                utilspkg.SetLocals(c, "user_id", userPayload.UserID)
+{{- end }}
+{{- if .EmailEnabled }}
+                utilspkg.SetLocals(c, "email", userPayload.Email)
+{{- end }}
+{{- if .RBACEnabled }}
+                utilspkg.SetLocals(c, "role", userPayload.Role)
+{{- end }}
+{{- if .EmailVerificationEnabled }}
+                utilspkg.SetLocals(c, "verified", userPayload.Verified)
+{{- end }}
+
+                // Push extra auth jwt claims (skip standard ones to avoid duplicates)
+{{- range $apiAuth.Claims }}
+{{- if not (or (or (eq .Name "user_id") (eq .Name "email")) (or (eq .Name "role") (eq .Name "verified"))) }}
+{{- if .PushToLocals }}
+                utilspkg.SetLocals(c, "{{ .Name }}", userPayload.{{ go_field .Name }})
+{{- end }}
+{{- end }}
+{{- end }}
+                c.Next(); return
+        }
+}
+{{- end }}
+
+{{- range $mw.Definitions }}
+{{- $defName := .Name }}
+{{- $defNameCap := .Name | capitalize }}
+{{- $defNameSnake := .Name | snake_case }}
+{{- if eq .Type "api_key" }}
+
+// {{ $defNameCap }}Middleware - {{ .Description }}
+func {{ $defNameCap }}Middleware() gin.HandlerFunc {
+        return func(c *gin.Context) {
+                apiKey := utilspkg.Header(c, "{{ or2 .Header "X-API-Key" }}")
+                if apiKey == "" {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "missing_api_key"); c.Abort(); return
+                }
+{{- if .SecretKeyEnv }}
+                expectedKey := viper.GetString("{{ .SecretKeyEnv }}")
+{{- else }}
+                expectedKey := viper.GetString("API_KEY")
+{{- end }}
+                if apiKey != expectedKey {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "invalid_api_key"); c.Abort(); return
+                }
+                c.Next(); return
+        }
+}
+{{- else if eq .Type "session_auth" }}
+
+// {{ $defNameCap }}Middleware - {{ .Description }}
+func {{ $defNameCap }}Middleware() gin.HandlerFunc {
+        return func(c *gin.Context) {
+                if !utilspkg.SessionAuthenticated(c) {
+{{- if .RedirectOnFail }}
+                        utilspkg.SetHeader(c, "HX-Redirect", "{{ .RedirectOnFail }}")
+                        c.Redirect(http.StatusFound, "{{ .RedirectOnFail }}"); c.Abort(); return
+{{- else }}
+                        errorspkg.SendError(c, http.StatusUnauthorized, "not_authenticated"); c.Abort(); return
+{{- end }}
+                }
+                c.Next(); return
+        }
+}
+{{- else if eq .Type "jwt" }}
+
+// {{ $defNameCap }}Middleware - {{ .Description }}
+{{- if .DependsOn }}
+// PREREQUISITE: Client must first call POST /api/auth/{{ index $.AppTokenEndpoints .Name }}
+// to obtain the token, then send it in header {{ or2 .HeaderName "Authorization" }}.
+{{- end }}
+func {{ $defNameCap }}Middleware() gin.HandlerFunc {
+        return func(c *gin.Context) {
+                authHeader := utilspkg.Header(c, "{{ or2 .HeaderName "Authorization" }}")
+                if authHeader == "" {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "{{ .Name }}_token_missing"); c.Abort(); return
+                }
+                scheme := "{{ or2 .Scheme "Bearer" }} "
+                if !strings.HasPrefix(authHeader, scheme) {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "invalid_auth_scheme"); c.Abort(); return
+                }
+                {{ $defNameSnake }}String := strings.TrimPrefix(authHeader, scheme)
+
+                {{ $defNameSnake }}Payload, err := jwtpkg.Validate{{ $defNameCap }}Token({{ $defNameSnake }}String)
+                if err != nil {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "{{ .Name }}_token_invalid"); c.Abort(); return
+                }
+
+                // Push claims to locals only if push_to_locals is true
+{{- range .Claims }}
+{{- if .PushToLocals }}
+                utilspkg.SetLocals(c, "{{ .Name }}", {{ $defNameSnake }}Payload.{{ go_field .Name }})
+{{- end }}
+{{- end }}
+                utilspkg.SetLocals(c, "{{ or2 .ContextKey .Name }}", {{ $defNameSnake }}Payload)
+                c.Next(); return
+        }
+}
+{{- else if eq .Type "combined" }}
+
+// {{ $defNameCap }}Middleware - {{ .Description }}
+{{- if .DependsOn }}
+// PREREQUISITE: Client must first call POST /api/auth/{{ index $.AppTokenEndpoints .Name }}
+// to obtain the token, then send it in header {{ or2 .HeaderName "Authorization" }}.
+{{- end }}
+func {{ $defNameCap }}Middleware() gin.HandlerFunc {
+        return func(c *gin.Context) {
+{{- $comps := index $.ResolvedComponents .Name }}
+{{- range $comps }}
+{{- if eq .Type "api_key" }}
+                // Validate API Key
+                apiKey := utilspkg.Header(c, "{{ .Header }}")
+                if apiKey == "" {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "api_key_missing"); c.Abort(); return
+                }
+{{- if .SecretEnv }}
+                expectedAPIKey := viper.GetString("{{ .SecretEnv }}")
+{{- else }}
+                expectedAPIKey := viper.GetString("API_KEY")
+{{- end }}
+                if apiKey != expectedAPIKey {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "api_key_invalid"); c.Abort(); return
+                }
+{{- else if eq .Type "signature" }}
+                // Validate HMAC Signature
+                signature := utilspkg.Header(c, "{{ .Header }}")
+                timestamp := utilspkg.Header(c, "{{ .TimestampHeader }}")
+                if signature == "" || timestamp == "" {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "signature_headers_missing"); c.Abort(); return
+                }
+                // Parse timestamp
+{{- if eq .TimestampFormat "Unix" }}
+                ts, err := strconv.ParseInt(timestamp, 10, 64)
+                if err != nil {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "timestamp_invalid_format"); c.Abort(); return
+                }
+                requestTime := time.Unix(ts, 0)
+{{- else }}
+                requestTime, err := time.Parse(time.RFC3339, timestamp)
+                if err != nil {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "timestamp_invalid_format"); c.Abort(); return
+                }
+{{- end }}
+                // Check timestamp window
+                maxAge, _ := time.ParseDuration("{{ .TimestampWindow }}")
+                if time.Since(requestTime) > maxAge {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "timestamp_stale"); c.Abort(); return
+                }
+                // Compute HMAC signature
+                data := ""
+{{- range .SignatureFields }}
+                data += utilspkg.Header(c, "{{ . }}")
+{{- end }}
+{{- if eq .Algorithm "hmac_sha512" }}
+                mac := hmac.New(sha512.New, []byte(viper.GetString("{{ .SecretEnv }}")))
+{{- else }}
+                mac := hmac.New(sha256.New, []byte(viper.GetString("{{ .SecretEnv }}")))
+{{- end }}
+                mac.Write([]byte(data))
+                expectedSignature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+                if !hmac.Equal([]byte(signature), []byte(expectedSignature)) {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "signature_invalid"); c.Abort(); return
+                }
+{{- else if eq .Type "api_auth" }}
+                // ── Validate User Auth JWT (from authentication config) ──
+                authHeader := utilspkg.Header(c, "{{ or2 $apiAuth.HeaderName "Authorization" }}")
+                if authHeader == "" {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "authorization_missing"); c.Abort(); return
+                }
+{{- $authScheme := or2 $apiAuth.Scheme "Bearer" }}
+{{- if $authScheme }}
+                tokenString := strings.TrimPrefix(authHeader, "{{ $authScheme }} ")
+{{- else }}
+                tokenString := authHeader
+{{- end }}
+                userPayload, err := jwtpkg.ValidateToken(tokenString)
+                if err != nil {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "invalid_token"); c.Abort(); return
+                }
+                // Push standard auth claims conditionally
+{{- if $.AuthEnabled }}
+                utilspkg.SetLocals(c, "user_id", userPayload.UserID)
+{{- end }}
+{{- if $.EmailEnabled }}
+                utilspkg.SetLocals(c, "email", userPayload.Email)
+{{- end }}
+{{- if $.RBACEnabled }}
+                utilspkg.SetLocals(c, "role", userPayload.Role)
+{{- end }}
+{{- if $.EmailVerificationEnabled }}
+                utilspkg.SetLocals(c, "verified", userPayload.Verified)
+{{- end }}
+                // Push extra auth jwt claims (skip standard ones to avoid duplicates)
+{{- range $apiAuth.Claims }}
+{{- if not (or (or (eq .Name "user_id") (eq .Name "email")) (or (eq .Name "role") (eq .Name "verified"))) }}
+{{- if .PushToLocals }}
+                utilspkg.SetLocals(c, "{{ .Name }}", userPayload.{{ go_field .Name }})
+{{- end }}
+{{- end }}
+{{- end }}
+{{- else if eq .Type "jwt" }}
+                // Validate {{ .NameCap }} JWT
+                {{ .Name }}Header := utilspkg.Header(c, "{{ .Header }}")
+                if {{ .Name }}Header == "" {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "{{ .Name }}_token_missing"); c.Abort(); return
+                }
+{{- if .Scheme }}
+                {{ .Name }}String := strings.TrimPrefix({{ .Name }}Header, "{{ .Scheme }} ")
+{{- else }}
+                {{ .Name }}String := {{ .Name }}Header
+{{- end }}
+                {{ .Name }}Payload, err := jwtpkg.Validate{{ .NameCap }}Token({{ .Name }}String)
+                if err != nil {
+                        errorspkg.SendError(c, http.StatusUnauthorized, "{{ .Name }}_token_invalid"); c.Abort(); return
+                }
+{{- $compName := .Name }}
+{{- $hasPushed := false }}
+{{- range .Claims }}
+{{- if .PushToLocals }}
+                utilspkg.SetLocals(c, "{{ .Name }}", {{ $compName }}Payload.{{ go_field .Name }})
+{{- $hasPushed = true }}
+{{- end }}
+{{- end }}
+{{- if not $hasPushed }}
+                _ = {{ $compName }}Payload
+{{- end }}
+{{- end }}
+{{- end }}
+                c.Next(); return
+        }
+}
+{{- else if eq .Type "rate_limit" }}
+
+// {{ $defNameCap }}Middleware - {{ .Description }}
+func {{ $defNameCap }}Middleware() gin.HandlerFunc {
+        window, _ := time.ParseDuration("{{ or2 .Window "1m" }}")
+        return NewRateLimiter(RateLimitConfig{
+                Max:        {{ or2 (printf "%d" .MaxRequests) "60" | int }},
+                Expiration: window,
+                Key:        "{{ $defNameCap }}",
+                KeyFn: func(c *gin.Context) string {
+{{- if eq .KeyGenerator "ip" }}
+                        return utilspkg.ClientIP(c)
+{{- else if eq .KeyGenerator "user_id" }}
+                        if userID := utilspkg.Locals[{{ $uid.GoType }}](c, "user_id"); userID != {{ $uid.ZeroValue }} {
+                                return fmt.Sprintf("user_%v", userID)
+                        }
+                        return utilspkg.ClientIP(c)
+{{- else if eq .KeyGenerator "api_key" }}
+                        return utilspkg.Header(c, "X-API-Key")
+{{- else }}
+                        return utilspkg.ClientIP(c)
+{{- end }}
+                },
+        })
+}
+{{- else if and (eq .Type "ownership_check") $.HasUserModel }}
+
+// {{ $defNameCap }}Middleware - {{ .Description }}
+// NOTE: If allow_admin is true, assumes User model has .IsAdmin field
+func {{ $defNameCap }}Middleware() gin.HandlerFunc {
+        return func(c *gin.Context) {
+                userID := utilspkg.Locals[{{ $uid.GoType }}](c, "user_id")
+                _ = utilspkg.Param[string](c, "{{ .ResourceIDParam }}")
+{{- if .AllowAdmin }}
+                // Check if user is admin first
+                store := Store
+                if store == nil {
+                	errorspkg.SendError(c, http.StatusInternalServerError, "db_connection_failed"); c.Abort(); return
+                }
+                _, err := store.AuthGetUserByID(c.Request.Context(), userID)
+                if err != nil {
+                        errorspkg.SendError(c, http.StatusNotFound, "user_not_found"); c.Abort(); return
+                }
+{{- end }}
+                // TODO: Implement resource ownership check
+                // This would typically query the resource and check if {{ .UserIDField }} matches userID
+                c.Next(); return
+        }
+}
+{{- else if eq .Type "header_check" }}
+
+// {{ $defNameCap }}Middleware - {{ .Description }}
+func {{ $defNameCap }}Middleware() gin.HandlerFunc {
+        return func(c *gin.Context) {
+{{- range .RequiredHeaders }}
+                if utilspkg.Header(c, "{{ .Name }}") == "" {
+                        errorspkg.SendError(c, http.StatusBadRequest, "missing_header_{{ lower .Name | replace "-" "_" }}"); c.Abort(); return
+                }
+{{- if .Value }}
+                if utilspkg.Header(c, "{{ .Name }}") != "{{ .Value }}" {
+                        errorspkg.SendError(c, http.StatusBadRequest, "invalid_header_{{ lower .Name | replace "-" "_" }}"); c.Abort(); return
+                }
+{{- end }}
+{{- end }}
+                c.Next(); return
+        }
+}
+{{- end }}
+{{- end }}
+
+{{- if $mw.Custom }}
+// ============================================
+// CUSTOM USER-DEFINED MIDDLEWARE
+// ============================================
+{{- range $mw.Custom }}
+
+// {{ .Name | capitalize }}Middleware - Custom middleware
+// Handler implementation: {{ .Handler }}
+{{- end }}
+{{- end }}

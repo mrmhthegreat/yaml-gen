@@ -1,0 +1,147 @@
+
+{{- if .Chat.Enabled -}}
+{{- $convCols := .ConversationTable.SQLColumns -}}
+{{- $msgCols := .MessageTable.SQLColumns -}}
+{{- $uid := .UserIDType -}}
+{{- $paths := .Paths -}}
+
+package response
+
+import (
+	"encoding/json"
+
+	"{{ $paths.DB }}"
+)
+
+const chatTimeLayout = "2006-01-02 15:04:05"
+
+// ConversationResponse represents a chat conversation in API responses.
+type ConversationResponse struct {
+{{- range $convCols }}
+	{{ .Name }} {{ .ResponseType }} `json:"{{ .Column }}{{- if .Omitempty }},omitempty{{- end }}"`
+{{- end }}
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+
+	// Relations (embedded by the list query as JSON, no extra round trip)
+	User     *UserResponse `json:"user,omitempty"`
+	Receiver *UserResponse `json:"receiver,omitempty"`
+}
+
+// MessageResponse represents a single chat message in API responses.
+type MessageResponse struct {
+{{- range $msgCols }}
+	{{ .Name }} {{ .ResponseType }} `json:"{{ .Column }}{{- if .Omitempty }},omitempty{{- end }}"`
+{{- end }}
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// UserResponse is the minimal user preview embedded in a conversation.
+type UserResponse struct {
+	ID        {{ $uid.GoType }} `json:"id"`
+	Fullname  string `json:"fullname,omitempty"`
+	Username  string `json:"username,omitempty"`
+	Email     string `json:"email,omitempty"`
+	Avatar    string `json:"avatar,omitempty"`
+	IsOnline  bool   `json:"is_online"`
+}
+
+// parseChatUser decodes the JSON user preview of a list row; null / invalid JSON gives nil.
+func parseChatUser(raw []byte) *UserResponse {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var u UserResponse
+	if err := json.Unmarshal(raw, &u); err != nil {
+		return nil
+	}
+	return &u
+}
+
+// ToConversationResponse converts a conversation table row (no user / receiver preview).
+func ToConversationResponse(m db.Conversation) ConversationResponse {
+	return ConversationResponse{
+{{- range $convCols }}
+		{{ .Name }}: m.{{ .Name }},
+{{- end }}
+		CreatedAt: m.CreatedAt.Format(chatTimeLayout),
+		UpdatedAt: m.UpdatedAt.Format(chatTimeLayout),
+	}
+}
+
+// ConvertToChatResponse is the pointer form of ToConversationResponse.
+func ConvertToChatResponse(m *db.Conversation) ConversationResponse {
+	if m == nil {
+		return ConversationResponse{}
+	}
+	return ToConversationResponse(*m)
+}
+
+// ConvertToChatResponses converts conversation table rows.
+func ConvertToChatResponses(ms []db.Conversation) []ConversationResponse {
+	resps := make([]ConversationResponse, len(ms))
+	for i := range ms {
+		resps[i] = ConvertToChatResponse(&ms[i])
+	}
+	return resps
+}
+
+// ToConversationFromList converts a ChatListConversationsRow: the conversation plus its user / receiver preview.
+func ToConversationFromList(r db.ChatListConversationsRow) ConversationResponse {
+	return ConversationResponse{
+{{- range $convCols }}
+		{{ .Name }}: r.{{ .Name }},
+{{- end }}
+		CreatedAt: r.CreatedAt.Format(chatTimeLayout),
+		UpdatedAt: r.UpdatedAt.Format(chatTimeLayout),
+		User:      parseChatUser(r.User),
+		Receiver:  parseChatUser(r.Receiver),
+	}
+}
+
+// ConvertToChatListResponse is the pointer form of ToConversationFromList.
+func ConvertToChatListResponse(r *db.ChatListConversationsRow) ConversationResponse {
+	if r == nil {
+		return ConversationResponse{}
+	}
+	return ToConversationFromList(*r)
+}
+
+// ConvertToChatListResponses converts ChatListConversations rows.
+func ConvertToChatListResponses(rs []db.ChatListConversationsRow) []ConversationResponse {
+	resps := make([]ConversationResponse, len(rs))
+	for i := range rs {
+		resps[i] = ConvertToChatListResponse(&rs[i])
+	}
+	return resps
+}
+
+// ToMessageResponse converts a message row.
+func ToMessageResponse(m db.Message) MessageResponse {
+	return MessageResponse{
+{{- range $msgCols }}
+		{{ .Name }}: m.{{ .Name }},
+{{- end }}
+		CreatedAt: m.CreatedAt.Format(chatTimeLayout),
+		UpdatedAt: m.UpdatedAt.Format(chatTimeLayout),
+	}
+}
+
+// ConvertToMessageResponse is the pointer form of ToMessageResponse.
+func ConvertToMessageResponse(m *db.Message) MessageResponse {
+	if m == nil {
+		return MessageResponse{}
+	}
+	return ToMessageResponse(*m)
+}
+
+// ConvertToMessageResponses converts message rows.
+func ConvertToMessageResponses(ms []db.Message) []MessageResponse {
+	resps := make([]MessageResponse, len(ms))
+	for i := range ms {
+		resps[i] = ConvertToMessageResponse(&ms[i])
+	}
+	return resps
+}
+{{- end }}

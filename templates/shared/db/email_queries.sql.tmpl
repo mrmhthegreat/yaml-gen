@@ -1,0 +1,63 @@
+{{- $T := .Table -}}
+{{- $uid := .UserIDType -}}
+{{- $uidSQL := "bigint" -}}
+{{- $uidSQL = $uid.SQLType -}}
+{{- $live := "" -}}
+{{- if $T.SoftDeleteEnabled }}{{- $live = " AND deleted_at IS NULL" -}}{{- end -}}
+
+-- name: EmailGet :one
+SELECT * FROM email_messages
+WHERE id = sqlc.arg('id')::bigint{{ $live }};
+
+-- Dedup check used by the IMAP fetcher before inserting a fetched message.
+-- name: EmailGetByMessageID :one
+SELECT * FROM email_messages
+WHERE message_id = sqlc.arg('message_id')::text
+LIMIT 1;
+
+-- Inbound mail is shared (it is not filtered by user).
+-- name: EmailListInbox :many
+SELECT * FROM email_messages
+WHERE direction = 'inbound'{{ $live }}
+ORDER BY
+  CASE WHEN sqlc.narg('sort_dir')::text = 'asc'  THEN created_at END ASC,
+  CASE WHEN sqlc.narg('sort_dir')::text = 'desc' THEN created_at END DESC,
+  created_at DESC, id DESC
+LIMIT sqlc.arg('lim')::integer OFFSET sqlc.arg('off')::integer;
+
+-- name: EmailCountInbox :one
+SELECT count(*) FROM email_messages
+WHERE direction = 'inbound'{{ $live }};
+
+{{- if .IMAP.FetchSent }}
+-- name: EmailListSent :many
+SELECT * FROM email_messages
+WHERE direction = 'outbound' AND user_id = sqlc.arg('user_id')::{{ $uidSQL }}{{ $live }}
+ORDER BY
+  CASE WHEN sqlc.narg('sort_dir')::text = 'asc'  THEN created_at END ASC,
+  CASE WHEN sqlc.narg('sort_dir')::text = 'desc' THEN created_at END DESC,
+  created_at DESC, id DESC
+LIMIT sqlc.arg('lim')::integer OFFSET sqlc.arg('off')::integer;
+
+-- name: EmailCountSent :one
+SELECT count(*) FROM email_messages
+WHERE direction = 'outbound' AND user_id = sqlc.arg('user_id')::{{ $uidSQL }}{{ $live }};
+{{- end }}
+
+-- name: EmailCreate :one
+INSERT INTO email_messages ({{ range $i, $c := $T.InsertColumns }}{{- if $i }}, {{- end }}{{ $c.ColumnQ }}{{- end }})
+VALUES ({{ range $i, $c := $T.InsertColumns }}{{- if $i }}, {{- end }}sqlc.arg('{{ $c.Column }}'){{- end }})
+RETURNING *;
+
+-- name: EmailUpdate :one
+UPDATE email_messages SET
+{{- range $T.UpdateColumns }}
+  {{ .ColumnQ }} = sqlc.arg('{{ .Column }}'),
+{{- end }}
+  updated_at = now()
+WHERE id = sqlc.arg('id')::bigint{{ $live }}
+RETURNING *;
+
+-- name: EmailMarkRead :exec
+UPDATE email_messages SET status = 'read', updated_at = now()
+WHERE id = sqlc.arg('id')::bigint{{ $live }};

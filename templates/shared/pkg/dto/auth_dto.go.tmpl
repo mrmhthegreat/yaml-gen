@@ -1,0 +1,130 @@
+
+{{- $auth := .Auth -}}
+{{- $identifier := $auth.Identifier -}}
+{{- $cfg := .Config -}}
+
+package dto
+
+import (
+	{{- if .HasFileUploads }}
+	"mime/multipart"
+	{{- end }}
+)
+
+// =============================================================================
+// AUTHENTICATION DTOs - AUTO-GENERATED
+// =============================================================================
+
+{{- if $auth.EmailPassword.Enabled }}
+
+// RegisterUserInput defines the input for user registration
+{{- if .HasFileUploads }}
+// Note: This uses multipart/form-data due to file uploads
+{{- end }}
+type RegisterUserInput struct {
+{{- range $identifier.RegisterFields }}
+{{- if and (not .Sensitive) (not .FileUpload) }}
+	{{ title .Field }}  {{ or2 .DTOType .Type }}  `json:"{{ .Field }}"{{ if .FormField }} form:"{{ .FormField }}"{{ end }}{{ if .Validation }} validate:"{{ .Validation }}"{{ end }}`
+{{- end }}
+{{- end }}
+{{- range $identifier.RegisterFields }}
+{{- if .FileUpload }}
+	{{ title .Field }}  *multipart.FileHeader  `form:"{{ .FormField }}"`  // File upload
+{{- end }}
+{{- end }}
+	Password  string  `json:"password" form:"password" validate:"required,min=8"`
+}
+
+// LoginUserInput defines the input for user login
+{{- $enabledLogin := .EnabledLoginMethod }}
+{{- if $enabledLogin }}
+type LoginUserInput struct {
+{{- if $enabledLogin.JSONField }}
+	{{ title $enabledLogin.JSONField }}  string  `json:"{{ $enabledLogin.JSONField }}"{{ if $enabledLogin.Validation }} validate:"{{ $enabledLogin.Validation }}"{{ end }}`  // {{ or2 $enabledLogin.JSONField $enabledLogin.Field | title }}
+{{- else }}
+	{{ title $enabledLogin.Field }}  string  `json:"{{ $enabledLogin.Field }}"{{ if $enabledLogin.Validation }} validate:"{{ $enabledLogin.Validation }}"{{ end }}`
+{{- end }}
+	Password  string  `json:"password" validate:"required"`
+}
+{{- else }}
+// No login method enabled - please enable one in config
+{{- end }}
+
+{{- end }}
+
+{{- if $auth.EmailVerification.Enabled }}
+// VerifyEmailInput defines the input for email verification
+type VerifyEmailInput struct {
+	OTP  string  `json:"otp" validate:"required,len={{ $auth.EmailVerification.OTPLength }}"`
+}
+
+// ResendVerificationInput defines the input for resending verification email
+type ResendVerificationInput struct {
+{{- if eq $auth.EmailPassword.ForgotPassword.IdentifierField "email" }}
+	Email  string  `json:"email" validate:"required,email"`
+{{- else if eq $auth.EmailPassword.ForgotPassword.IdentifierField "username" }}
+	Username  string  `json:"username" validate:"required"`
+{{- else if eq $auth.EmailPassword.ForgotPassword.IdentifierField "email_or_username" }}
+	Identifier  string  `json:"identifier" validate:"required"`  // Email or username
+{{- end }}
+}
+{{- end }}
+
+{{- if $auth.EmailPassword.ForgotPassword.Enabled }}
+// ForgotPasswordInput defines the input for forgot password request
+type ForgotPasswordInput struct {
+{{- if eq $auth.EmailPassword.ForgotPassword.IdentifierField "email" }}
+	Email  string  `json:"email" validate:"required,email"`
+{{- else if eq $auth.EmailPassword.ForgotPassword.IdentifierField "username" }}
+	Username  string  `json:"username" validate:"required"`
+{{- else if eq $auth.EmailPassword.ForgotPassword.IdentifierField "email_or_username" }}
+	Identifier  string  `json:"identifier" validate:"required"`  // Email or username
+{{- end }}
+}
+
+// ResetPasswordInput defines the input for password reset
+type ResetPasswordInput struct {
+{{- if eq $auth.EmailPassword.ForgotPassword.IdentifierField "email" }}
+	Email  string  `json:"email" validate:"required,email"`
+{{- else if eq $auth.EmailPassword.ForgotPassword.IdentifierField "username" }}
+	Username  string  `json:"username" validate:"required"`
+{{- else if eq $auth.EmailPassword.ForgotPassword.IdentifierField "email_or_username" }}
+	Identifier  string  `json:"identifier" validate:"required"`  // Email or username
+{{- end }}
+	OTP  string  `json:"otp" validate:"required,len={{ $auth.EmailVerification.OTPLength }}"`
+	NewPassword  string  `json:"new_password" validate:"required,min={{ $auth.EmailPassword.PasswordValidation.MinLength }}"`
+}
+{{- end }}
+
+{{- if $auth.EmailPassword.ChangePassword.Enabled }}
+// ChangePasswordInput defines the input for changing password
+type ChangePasswordInput struct {
+{{- if $auth.EmailPassword.ChangePassword.RequireOldPassword }}
+	OldPassword  string  `json:"old_password" validate:"required"`
+{{- end }}
+	NewPassword  string  `json:"new_password" validate:"required,min={{ $auth.EmailPassword.PasswordValidation.MinLength }}"`
+}
+{{- end }}
+
+{{- if $auth.SocialAuth.google.Enabled }}
+// GoogleLoginInput defines the input for Google OAuth login
+type GoogleLoginInput struct {
+	Token  string  `json:"token" validate:"required"`  // Google ID token
+}
+{{- end }}
+
+{{- if $auth.SocialAuth.facebook.Enabled }}
+// FacebookLoginInput defines the input for Facebook OAuth login
+type FacebookLoginInput struct {
+	AccessToken  string  `json:"access_token" validate:"required"`
+}
+{{- end }}
+
+
+{{- $apiAuth := .Middleware.APIAuth }}
+{{- if and $apiAuth.Enabled $apiAuth.RefreshToken.Enabled }}
+// RefreshTokenInput defines the input for token refresh
+type RefreshTokenInput struct {
+	RefreshToken  string  `json:"refresh_token" validate:"required"`
+}
+{{- end }}

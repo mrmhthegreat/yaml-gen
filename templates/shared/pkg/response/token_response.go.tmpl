@@ -1,0 +1,32 @@
+
+{{- $ctx := . -}}
+{{- $apiAuth := .Middleware.APIAuth -}}
+{{- $auth := .Auth -}}
+
+package response
+
+{{- if .JWTWithEndpoints }}
+
+// TokenResponse is returned after successfully generating a JWT token
+type TokenResponse struct {
+	Token     string `json:"token"`
+	Algorithm string `json:"algorithm"`
+	ExpiresIn int    `json:"expires_in"`
+	TokenType string `json:"token_type"`
+}
+{{- end }}
+
+{{- if .AuthEnabled }}
+// AuthUserResponse is the standard authentication response
+type AuthUserResponse struct {
+{{- if $apiAuth.Enabled }}
+	Token  string  `json:"token"`
+{{- if $apiAuth.RefreshToken.Enabled }}
+	RefreshToken  string  `json:"refresh_token,omitempty"`
+{{- end }}
+{{- end }}
+{{- if $auth.EmailVerification.Enabled }}
+	Verified  bool  `json:"verified"`
+{{- end }}
+}
+{{- end }}

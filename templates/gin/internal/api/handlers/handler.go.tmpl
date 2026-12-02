@@ -1,0 +1,1023 @@
+
+{{- $ctrl := .Ctrl -}}
+{{- $cfg := .Config -}}
+{{- $uid := .UserIDType -}}
+{{- $paths := .Paths -}}
+{{- $m := .Model -}}
+
+package handlers
+
+import (
+	"net/http"
+	"github.com/gin-gonic/gin"
+{{- if .Ctrl.NeedsSQLImport }}
+        "database/sql"
+        "errors"
+{{- end }}
+{{- if .Ctrl.NeedsReflect }}
+        "reflect"
+{{- end }}
+{{- if .Ctrl.NeedsLog }}
+        "log"
+{{- end }}
+{{- if .Ctrl.NeedsStrconv }}
+        "strconv"
+{{- end }}
+{{- if .Ctrl.NeedsStrings }}
+        "strings"
+{{- end }}
+{{- if .Ctrl.NeedsTime }}
+        "time"
+{{- end }}
+{{- if .Ctrl.NeedsUUID }}
+        "github.com/google/uuid"
+{{- end }}
+{{- if .Ctrl.NeedsRBAC }}
+        rbacpkg "{{ $paths.RBAC }}"
+
+{{- end }}
+{{- if .Ctrl.NeedsTypes }}
+        typespkg "{{ $.TypesImportPath }}"
+
+{{- end }}
+
+{{- if .Ctrl.NeedsDTOImport }}
+
+        dtopkg "{{ $paths.DTO }}"
+{{- end }}
+{{- if .Ctrl.NeedsStorageImport }}
+        storagepkg "{{ $paths.Storage }}"
+{{- end }}
+
+        errorspkg "{{ $cfg.Project.Module }}/pkg/errors"
+        utilspkg "{{ $cfg.Project.Module }}/pkg/utils"
+{{- if .Ctrl.NeedsDBImport }}
+        db "{{ $paths.DB }}"
+{{- end }}
+        resppkg "{{ $paths.Response }}"
+        repopkg "{{ $paths.Repository }}"
+)
+
+{{- /* ══════════════════════ MACROS ══════════════════════ */ -}}
+
+{{- /*
+        claim_check — extract userID from the auth claim.
+*/ -}}
+{{- define "gin_claim_check" -}}
+{{- $ep := .ep }}{{ $uid := .uid }}
+{{- if $ep.NeedsClaim }}
+        userID := utilspkg.Locals[{{ $uid.GoType }}](c, "user_id")
+        if userID {{ $uid.ZeroCheck }} {
+                errorspkg.SendError(c, http.StatusUnauthorized, "unauthorized"); return
+        }
+        _ = userID
+{{- end }}
+{{- end -}}
+
+{{- /*
+        parse_path_param — :id style param with zero/empty validation.
+*/ -}}
+{{- define "gin_parse_path_param" -}}
+{{- if or (eq .ptype "int64") (eq .ptype "int") }}
+        {{ .var }} := utilspkg.Param[{{ .ptype }}](c, "{{ .name }}")
+        if {{ .var }} <= 0 {
+                errorspkg.SendError(c, http.StatusBadRequest, "invalid_{{ .name }}"); return
+        }
+{{- else }}
+        {{ .var }} := utilspkg.Param[string](c, "{{ .name }}")
+        if {{ .var }} == "" {
+                errorspkg.SendError(c, http.StatusBadRequest, "invalid_{{ .name }}"); return
+        }
+{{- end }}
+{{- end -}}
+
+{{- /*
+        parse_body — Bind + generated Validate() (no go-playground reflection).
+*/ -}}
+{{- define "gin_parse_body" -}}
+        var input dtopkg.{{ .ep.DTOName }}
+        if err := c.ShouldBindJSON(&input); err != nil {
+                errorspkg.SendError(c, http.StatusBadRequest, "invalid_input", err.Error()); return
+        }
+        if err := input.Validate(); err != nil {
+                errorspkg.SendError(c, http.StatusBadRequest, "validation_failed", err.Error()); return
+        }
+{{- end -}}
+
+{{- /*
+        ownership_guard — check the fetched row's owner field (verify: field).
+        Works on sqlc rows the same way as GORM models (typed fields).
+*/ -}}
+{{- define "gin_ownership_guard" -}}
+{{- $ep := .ep }}
+{{- if and $ep.Ownership.Enabled (eq $ep.Ownership.Verify "field") }}
+{{- if $ep.Ownership.RBACDynamic }}
+        if ownerIDPtr != nil && {{ .var }}.{{ $ep.Ownership.GoField }} != userID {
+{{- else }}
+        if {{ .var }}.{{ $ep.Ownership.GoField }} != userID {
+{{- end }}
+                errorspkg.SendError(c, http.StatusForbidden, "access_denied"); return
+        }
+{{- end }}
+{{- end -}}
+
+{{- /*
+        parse_param — claim / path / query sources.
+*/ -}}
+{{- define "gin_parse_param" -}}
+{{- $p := .p }}{{ $uid := .uid }}
+{{- if eq $p.Source "claim" }}
+        {{ $p.VarName }} := utilspkg.Locals[{{ $p.GoType }}](c, "{{ $p.Name }}")
+{{- if or (eq $p.GoType "int64") (eq $p.GoType "int") }}
+        if {{ $p.VarName }} <= 0 {
+                errorspkg.SendError(c, http.StatusUnauthorized, "unauthorized"); return
+        }
+{{- else }}
+        if {{ $p.VarName }} == "" {
+                errorspkg.SendError(c, http.StatusUnauthorized, "unauthorized"); return
+        }
+{{- end }}
+{{- else if eq $p.Source "path" }}
+{{- template "gin_parse_path_param" (dict "name" $p.Name "ptype" $p.Type "var" $p.VarName) }}
+{{- else if eq $p.Source "query" }}
+{{- if or (eq $p.GoType "int64") (eq $p.GoType "int") }}
+        {{ $p.VarName }} := {{ $p.GoType }}(utilspkg.Query[{{ $p.GoType }}](c, "{{ $p.Name }}", 0))
+{{- else }}
+        {{ $p.VarName }} := utilspkg.Query[string](c, "{{ $p.Name }}", "")
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- /*
+        rbac_check — runtime permission switch against the caller's role.
+        When the middleware chain provides no user_id the endpoint is a flat
+        403 (the perm checks below stay compilable via a defensive var).
+*/ -}}
+{{- define "gin_rbac_check" -}}
+{{- $ep := .ep }}{{ $uid := .uid }}
+{{- if $ep.RBAC.Enabled }}
+{{- if not $ep.MiddlewareCaps.ProvidesUserID }}
+        errorspkg.SendError(c, http.StatusForbidden, "access_denied"); return
+{{- else }}
+{{- if not $ep.NeedsClaim }}
+        var userID {{ $uid.GoType }} // unreachable: middleware provides no user_id
+{{- end }}
+{{- if $ep.MiddlewareCaps.ProvidesRole }}
+        role := utilspkg.Locals[string](c, "role"); hasRole := role != ""
+{{- else }}
+        role, hasRole := "", false
+{{- end }}
+{{- if $ep.Ownership.RBACDynamic }}
+        var ownerIDPtr *{{ $uid.GoType }}
+{{- end }}
+{{- if $ep.RBAC.BypassRole }}
+        if !hasRole || role != "{{ $ep.RBAC.BypassRole }}" {
+{{- end }}
+        switch {
+{{- if $ep.RBAC.FullPermissions }}
+        case {{ range $i, $perm := $ep.RBAC.FullPermissions }}{{ if $i }} || {{ end }}rbacpkg.HasPerm(role, userID, ctx, h.RBACService, "{{ $perm }}"){{ end }}:
+                // full access, no ownership scoping
+{{- end }}
+{{- if $ep.RBAC.OwnPermissions }}
+        case {{ range $i, $perm := $ep.RBAC.OwnPermissions }}{{ if $i }} || {{ end }}rbacpkg.HasPerm(role, userID, ctx, h.RBACService, "{{ $perm }}"){{ end }}:
+{{- if $ep.Ownership.RBACDynamic }}
+                ownerIDPtr = &userID
+{{- end }}
+{{- end }}
+        default:
+                errorspkg.SendError(c, http.StatusForbidden, "access_denied"); return
+        }
+{{- if $ep.RBAC.BypassRole }}
+        }
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- /*
+        build_sqlc_list_params — db.List<M>Params{...} literal: paging, soft
+        delete, ownership, dynamic sort + one optional narg per sql filter,
+        read from the query string (and matched path params).
+*/ -}}
+{{- define "gin_build_sqlc_list_params" -}}
+{{- $ep := .ep }}{{ $ctrl := .ctrl }}{{ $pag := .pagination }}
+{{- if $pag }}
+        pageSize32 := int32(pageSize)
+{{- end }}
+        params := {{ $ep.SQLCParams }}{
+{{- if $ctrl.SoftDeleteEnabled }}
+                IncludeDeleted: false,
+{{- end }}
+{{- if $ep.Ownership.Enabled }}
+{{- if $ep.Ownership.RBACDynamic }}
+                OwnerID: ownerIDPtr,
+{{- else }}
+                OwnerID: &userID,
+{{- end }}
+{{- end }}
+{{- if $pag }}
+                Lim: &pageSize32,
+                Off: int32((page - 1) * pageSize),
+{{- else }}
+                Lim: nil,
+                Off: 0,
+{{- end }}
+                SortBy: utilspkg.Query[string](c, "sort_by", "created_at"),
+                SortDir: utilspkg.Query[string](c, "sort_order", "desc"),
+        }
+{{- range $f := $ctrl.SQLFilters }}
+{{- if and (ne $f.Arg "sort_by") (ne $f.Arg "sort_dir") (ne $f.Arg "lim") (ne $f.Arg "off") (ne $f.Arg "include_deleted") (ne $f.Arg "owner_id") }}
+{{- if eq $f.PG "text" }}
+        {
+                s := utilspkg.Query[string](c, "{{ $f.Arg }}", "")
+                if s != "" {
+                        params.{{ $f.Go }} = &s
+                }
+        }
+{{- else if or (eq $f.PG "bigint") (eq $f.PG "integer") }}
+        {
+                s := utilspkg.Query[string](c, "{{ $f.Arg }}", "")
+                if s != "" {
+                        if v, err := strconv.ParseInt(s, 10, 64); err == nil {
+                                params.{{ $f.Go }} = &v
+                        }
+                }
+        }
+{{- else if eq $f.PG "boolean" }}
+        {
+                s := utilspkg.Query[string](c, "{{ $f.Arg }}", "")
+                if s != "" {
+                        b := s == "true"
+                        params.{{ $f.Go }} = &b
+                }
+        }
+{{- else if eq $f.PG "timestamptz" }}
+        {
+                s := utilspkg.Query[string](c, "{{ $f.Arg }}", "")
+                if s != "" {
+                        if t, err := time.Parse(time.RFC3339, s); err == nil {
+                                params.{{ $f.Go }} = &t
+                        }
+                }
+        }
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range $pp := $ep.PathParams }}
+{{- range $f := $ctrl.SQLFilters }}
+{{- if eq $f.Arg $pp.Name }}
+        {
+                v := {{ $pp.VarName }}
+                params.{{ $f.Go }} = &v
+        }
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- /*
+        fetch_custom_data — one resolved custom_data Store call.
+        kind=get → single row; kind=getone → list then first row; kind=list.
+*/ -}}
+{{- define "gin_fetch_custom_data" -}}
+{{- $d := .d }}{{ $r := $d.Resolved }}
+{{- if $r.PreLines }}
+        {{ $r.PreLines }}
+{{- end }}
+{{- if eq $r.Kind "get" }}
+        {{ $d.Var }}, err := h.Store.{{ $r.GoMethod }}(ctx, {{ $r.ArgsStr }})
+        if err != nil {
+                errorspkg.SendError(c, http.StatusInternalServerError, "custom_data_{{ $d.Name }}_failed", err.Error()); return
+        }
+{{- else if eq $r.Kind "getone" }}
+        {{ $d.Var }}Rows, err := h.Store.{{ $r.GoMethod }}(ctx, {{ $r.ArgsStr }})
+        if err != nil {
+                errorspkg.SendError(c, http.StatusInternalServerError, "custom_data_{{ $d.Name }}_failed", err.Error()); return
+        }
+        var {{ $d.Var }} {{ $r.RowType }}
+        if len({{ $d.Var }}Rows) > 0 {
+                {{ $d.Var }} = {{ $d.Var }}Rows[0]
+        }
+{{- else }}
+        {{ $d.Var }}, err := h.Store.{{ $r.GoMethod }}(ctx, {{ $r.ArgsStr }})
+        if err != nil {
+                errorspkg.SendError(c, http.StatusInternalServerError, "custom_data_{{ $d.Name }}_failed", err.Error()); return
+        }
+{{- end }}
+{{- end -}}
+
+{{- /*
+        render_custom_data — every custom_data block on an endpoint.
+*/ -}}
+{{- define "gin_render_custom_data" -}}
+{{- range .ep.CustomData }}
+{{- template "gin_fetch_custom_data" (dict "d" .) }}
+{{- end }}
+{{- end -}}
+
+{{- /* ══════════════════════ CONTROLLER ══════════════════════ */ -}}
+
+// {{ $ctrl.Model }}Controller handles API requests for {{ $ctrl.Model }}.
+// Store is the sqlc wrapper (*repository.Store), injected at construction
+// time — no context lookup, no per-request DB pull.
+type {{ $ctrl.Model }}Controller struct {
+        Store *repopkg.Store
+{{- if $ctrl.NeedsRBAC }}
+        RBACService *rbacpkg.RBACService
+{{- end }}
+}
+
+// New{{ $ctrl.Model }}Controller creates a new {{ $ctrl.Model }}Controller.
+// Pass the *repository.Store (sqlc wrapper) — the controller calls sqlc
+// methods on it directly (h.Store.Create{{ $ctrl.Model }}(ctx, ...), etc.).
+func New{{ $ctrl.Model }}Controller(
+        store *repopkg.Store,
+{{- if $ctrl.NeedsRBAC }}
+        rbacService *rbacpkg.RBACService,
+{{- end }}
+) *{{ $ctrl.Model }}Controller {
+        return &{{ $ctrl.Model }}Controller{
+                Store: store,
+{{- if $ctrl.NeedsRBAC }}
+                RBACService: rbacService,
+{{- end }}
+        }
+}
+
+{{- range $ep := $ctrl.Endpoints }}
+{{- if eq $ep.Type "create" }}
+
+// {{ $ep.FuncName }} creates a new {{ $ep.Model | lower }}.
+// @Summary Create {{ $ep.Model | lower }}
+// @Tags {{ $ep.Tag }}
+// @Accept {{ if $ep.HasFileUpload }}multipart/form-data{{ else }}json{{ end }}
+// @Produce json
+{{ range $ep.Middleware }}// @Security {{ . | capitalize }}Auth
+{{ end }}{{ if $ep.HasFileUpload }}{{ range $ep.FileUploads }}// @Param {{ .FormField }} formData file {{ if .Required }}true{{ else }}false{{ end }} "{{ .Field }} file"
+{{ end }}// @Param input formData dtopkg.{{ $ep.DTOName }} true "{{ $ep.Model }} data"
+{{ else }}// @Param input body dtopkg.{{ $ep.DTOName }} true "{{ $ep.Model }} data"
+{{ end }}{{ if $ep.CustomData }}// @Success 201 {object} object{data=resppkg.{{ $ep.Response.Struct }}{{ range $ep.CustomData }},{{ .Name }}=object{{ end }}}
+{{ else }}// @Success 201 {object} resppkg.{{ $ep.Response.Struct }}
+{{ end }}// @Failure 400 {object} resppkg.ErrorResponse
+// @Failure 401 {object} resppkg.ErrorResponse
+// @Failure 500 {object} resppkg.ErrorResponse
+// @Router {{ $ep.Path }} [{{ $ep.Method | lower }}]
+func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c *gin.Context) {
+{{ template "gin_claim_check" (dict "ep" $ep "uid" $uid) }}
+        ctx := c.Request.Context()
+        _ = ctx
+{{ template "gin_rbac_check" (dict "ep" $ep "uid" $uid) }}
+{{ template "gin_parse_body" (dict "ep" $ep) }}
+{{ range $ep.FileUploads }}
+{{- $var := printf "%sURL" (lower .Field) }}
+
+	var {{ $var }} *string
+       if fh, ferr := c.FormFile("{{ .FormField }}"); ferr == nil {
+                if fh.Size > int64({{ .MaxSizeMB }}*1024*1024) {
+                        errorspkg.SendError(c, http.StatusBadRequest, "file_too_large", "{{ .Field }} max {{ .MaxSizeMB }}MB"); return
+                }
+{{ if .AllowedTypes }}          ct := fh.Header.Get("Content-Type")
+                allowed := false
+{{ range .AllowedTypes }}               if strings.HasPrefix(ct, "{{ . }}") { allowed = true }
+{{ end }}               if !allowed {
+                        errorspkg.SendError(c, http.StatusBadRequest, "invalid_file_type"); return
+                }
+{{ end }}               saved, serr := storagepkg.SaveUploadedFile(fh, "{{ .StoragePath }}")
+                if serr != nil {
+                        errorspkg.SendError(c, http.StatusInternalServerError, "file_upload_failed"); return
+                }
+
+		{{ $var }} = &saved
+{{ if .Required }}     } else {
+                errorspkg.SendError(c, http.StatusBadRequest, "{{ .Field | lower }}_required"); return
+{{ end }}       }
+{{ end }}
+{{- /* server-side fields set directly on the DTO (it IS the sqlc params) */}}
+{{- if $ep.Ownership.Enabled }}
+        input.{{ $ep.Ownership.GoField }} = userID
+{{- end }}
+{{- range $ep.AutoFields }}
+{{- if eq .Generator "uuid" }}
+        input.{{ go_field (or2 .Field .Name) }} = uuid.New().String()
+{{- else if and (eq .Source "context") (not $ep.Ownership.Enabled) $ep.NeedsClaim }}
+        input.{{ go_field (or2 .Field .Name) }} = userID
+{{- end }}
+{{- end }}
+{{- range $ep.FileUploads }}
+        input.{{ .Field }} = {{ lower .Field }}URL
+{{- end }}
+
+        createdRow, err := h.Store.{{ $ep.SQLCMethod }}(ctx, input.Params())
+        if err != nil {
+                errorspkg.SendError(c, http.StatusInternalServerError, "create_failed", err.Error()); return
+        }
+{{ if $ep.RefetchMethod }}
+        // relations on this endpoint → RETURNING is just the PK; sqlc returns
+        // int64 for single-column RETURNING, so createdRow IS the id.
+        createdID := createdRow
+        row, err := h.Store.{{ $ep.RefetchMethod }}(ctx, {{ $ep.RefetchParams }}{
+                ID: createdID,
+{{- if $ep.Ownership.Enabled }}
+                OwnerID: &userID,
+{{- end }}
+        })
+        if err != nil {
+                errorspkg.SendError(c, http.StatusInternalServerError, "fetch_after_create_failed", err.Error()); return
+        }
+{{ else }}
+        row := createdRow
+{{ end }}
+{{ template "gin_render_custom_data" (dict "ep" $ep) }}
+{{ if $ep.CustomData }}
+        c.JSON(http.StatusCreated, gin.H{
+                "data": {{ if $ep.Response.Converter }}resppkg.{{ $ep.Response.Converter }}(row){{ else }}row{{ end }},
+{{ range $ep.CustomData }}              "{{ .Name }}": {{ .Var }},
+{{ end }}       }); return
+{{ else if $ep.Response.Converter }}
+        c.JSON(http.StatusCreated, resppkg.{{ $ep.Response.Converter }}(row)); return
+{{ else }}
+        c.JSON(http.StatusCreated, resppkg.SuccessResponse{Message: "{{ $ep.Model }} created"}); return
+{{ end }}
+}
+{{- else if eq $ep.Type "get" }}
+
+// {{ $ep.FuncName }} retrieves a {{ $ep.Model | lower }}.
+// @Summary Get {{ $ep.Model | lower }}
+// @Tags {{ $ep.Tag }}
+// @Produce json
+{{ range $ep.Middleware }}// @Security {{ . | capitalize }}Auth
+{{ end }}{{ range $ep.Params }}{{ if eq .Source "path" }}// @Param {{ .Name }} path {{ .SwaggerType }} true "{{ .Name }}"
+{{ else if eq .Source "query" }}// @Param {{ .Name }} query {{ .SwaggerType }} false "{{ .Name }}"
+{{ end }}{{ end }}{{ if $ep.CustomData }}// @Success 200 {object} object{data=resppkg.{{ $ep.Response.Struct }}{{ range $ep.CustomData }},{{ .Name }}=object{{ end }}}
+{{ else }}// @Success 200 {object} resppkg.{{ $ep.Response.Struct }}
+{{ end }}// @Failure 400 {object} resppkg.ErrorResponse
+// @Failure 404 {object} resppkg.ErrorResponse
+// @Router {{ $ep.Path }} [get]
+func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c *gin.Context) {
+{{ range $ep.Params }}{{ template "gin_parse_param" (dict "p" . "uid" $uid) }}{{ end }}
+        ctx := c.Request.Context()
+        _ = ctx
+{{ template "gin_claim_check" (dict "ep" $ep "uid" $uid) }}
+{{ template "gin_rbac_check" (dict "ep" $ep "uid" $uid) }}
+{{ if $ep.SQLCParams }}
+        // ownership is in the SQL WHERE clause → a non-owner's request comes
+        // back as sql.ErrNoRows (404), not 403 — invisible at the query level.
+        row, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.SQLCParams }}{
+                ID: {{ $ep.RepoMethodIDExpr }},
+{{- if $ep.Ownership.Enabled }}
+{{- if $ep.Ownership.RBACDynamic }}
+                OwnerID: ownerIDPtr,
+{{- else }}
+                OwnerID: &userID,
+{{- end }}
+{{- end }}
+        })
+{{ else }}
+        row, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.RepoMethodIDExpr }})
+{{ end }}
+        if err != nil {
+                if errors.Is(err, sql.ErrNoRows) {
+                        errorspkg.SendError(c, http.StatusNotFound, "{{ $ep.Model | lower }}_not_found"); return
+                }
+                errorspkg.SendError(c, http.StatusInternalServerError, "fetch_failed", err.Error()); return
+        }
+{{ template "gin_ownership_guard" (dict "ep" $ep "var" "row") }}
+{{ template "gin_render_custom_data" (dict "ep" $ep) }}
+{{ if $ep.CustomData }}
+        c.JSON(http.StatusOK, gin.H{
+                "data": {{ if $ep.Response.Converter }}resppkg.{{ $ep.Response.Converter }}(row){{ else }}row{{ end }},
+{{ range $ep.CustomData }}              "{{ .Name }}": {{ .Var }},
+{{ end }}       }); return
+{{ else if $ep.Response.Converter }}
+        c.JSON(http.StatusOK, resppkg.{{ $ep.Response.Converter }}(row)); return
+{{ else }}
+        c.JSON(http.StatusOK, row); return
+{{ end }}
+}
+{{- else if eq $ep.Type "list" }}
+
+// {{ $ep.FuncName }} lists {{ $ep.Model | lower }}s.
+// @Summary List {{ $ep.Model | lower }}s
+// @Tags {{ $ep.Tag }}
+// @Produce json
+{{ range $ep.Middleware }}// @Security {{ . | capitalize }}Auth
+{{ end }}{{ if $ep.Pagination }}// @Param page query integer false "Page" default(1)
+// @Param page_size query integer false "Page size" default(10)
+{{ end }}{{ range $ep.QueryParams }}{{ if and (ne .Name "sort_by") (ne .Name "sort_order") }}// @Param {{ .Name }} query {{ .SwaggerType }} false "{{ .Name }}"{{ if .Default }} default({{ .Default }}){{ end }}
+{{ end }}{{ end }}// @Success 200 {object} object{data=[]resppkg.{{ $ep.Response.Struct }},has_more=bool{{ if $ep.Pagination }},page=int,page_size=int{{ end }}}
+// @Failure 400 {object} resppkg.ErrorResponse
+// @Router {{ $ep.Path }} [get]
+func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c *gin.Context) {
+{{ template "gin_claim_check" (dict "ep" $ep "uid" $uid) }}
+        ctx := c.Request.Context()
+        _ = ctx
+{{ template "gin_rbac_check" (dict "ep" $ep "uid" $uid) }}
+{{ if $ep.Pagination }}
+        page := utilspkg.Query[int](c, "page", 1)
+        pageSize := utilspkg.Query[int](c, "page_size", 10)
+        if page < 1 { page = 1 }
+        if pageSize < 1 || pageSize > 100 { pageSize = 10 }
+{{ end }}
+{{ template "gin_build_sqlc_list_params" (dict "ep" $ep "ctrl" $ctrl "pagination" $ep.Pagination) }}
+        results, err := h.Store.{{ $ep.SQLCMethod }}(ctx, params)
+        if err != nil {
+                errorspkg.SendError(c, http.StatusInternalServerError, "fetch_failed", err.Error()); return
+        }
+{{ template "gin_render_custom_data" (dict "ep" $ep) }}
+{{ if $ep.Response.ConverterListName }}
+        items := resppkg.{{ $ep.Response.ConverterListName }}(results)
+{{ else }}
+        items := results
+{{ end }}
+        // has_more heuristic: a full page MIGHT mean more rows follow. This
+        // avoids an extra Count<{{ $ep.Model }}> DB call per list request; add
+        // one here if you need the exact total.
+        hasMore := {{ if $ep.Pagination }}len(results) == pageSize{{ else }}false{{ end }}
+
+        c.JSON(http.StatusOK, gin.H{
+                "data":     items,
+                "has_more": hasMore,
+{{- if $ep.Pagination }}
+                "page":      page,
+                "page_size": pageSize,
+{{- end }}
+{{- range $ep.CustomData }}
+                "{{ .Name }}": {{ .Var }},
+{{- end }}
+        }); return
+}
+{{- else if eq $ep.Type "update" }}
+
+// {{ $ep.FuncName }} updates a {{ $ep.Model | lower }}.
+// @Summary Update {{ $ep.Model | lower }}
+// @Tags {{ $ep.Tag }}
+// @Accept {{ if $ep.HasFileUpload }}multipart/form-data{{ else }}json{{ end }}
+// @Produce json
+{{ range $ep.Middleware }}// @Security {{ . | capitalize }}Auth
+{{ end }}{{ range $ep.Params }}{{ if eq .Source "path" }}// @Param {{ .Name }} path {{ .SwaggerType }} true "{{ .Name }}"
+{{ end }}{{ end }}{{ if $ep.HasFileUpload }}{{ range $ep.FileUploads }}// @Param {{ .FormField }} formData file false "{{ .Field }} file"
+{{ end }}// @Param input formData dtopkg.{{ $ep.DTOName }} false "Update data"
+{{ else }}// @Param input body dtopkg.{{ $ep.DTOName }} false "Update data"
+{{ end }}{{ if $ep.CustomData }}// @Success 200 {object} object{data=resppkg.{{ $ep.Response.Struct }}{{ range $ep.CustomData }},{{ .Name }}=object{{ end }}}
+{{ else }}// @Success 200 {object} resppkg.{{ $ep.Response.Struct }}
+{{ end }}// @Failure 400 {object} resppkg.ErrorResponse
+// @Failure 403 {object} resppkg.ErrorResponse
+// @Failure 404 {object} resppkg.ErrorResponse
+// @Router {{ $ep.Path }} [{{ $ep.Method | lower }}]
+func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c *gin.Context) {
+{{ range $ep.Params }}{{ template "gin_parse_param" (dict "p" . "uid" $uid) }}{{ end }}
+        ctx := c.Request.Context()
+        _ = ctx
+{{ template "gin_claim_check" (dict "ep" $ep "uid" $uid) }}
+{{ template "gin_rbac_check" (dict "ep" $ep "uid" $uid) }}
+{{ if or $ep.TrackChanges (and $ep.Ownership.Enabled (eq $ep.Ownership.Verify "field")) }}
+        // fetch existing for the field-based ownership check and/or change
+        // tracking ({{ $ep.FetchMethod }}, NOT the UPDATE method).
+{{ if $ep.FetchParams }}
+        existing, err := h.Store.{{ $ep.FetchMethod }}(ctx, {{ $ep.FetchParams }}{
+                ID: {{ $ep.RepoMethodIDExpr }},
+{{- if $ep.Ownership.Enabled }}
+{{- if $ep.Ownership.RBACDynamic }}
+                OwnerID: ownerIDPtr,
+{{- else }}
+                OwnerID: &userID,
+{{- end }}
+{{- end }}
+        })
+{{ else }}
+        existing, err := h.Store.{{ $ep.FetchMethod }}(ctx, {{ $ep.RepoMethodIDExpr }})
+{{ end }}
+        if err != nil {
+                if errors.Is(err, sql.ErrNoRows) {
+                        errorspkg.SendError(c, http.StatusNotFound, "{{ $ep.Model | lower }}_not_found"); return
+                }
+                errorspkg.SendError(c, http.StatusInternalServerError, "fetch_failed", err.Error()); return
+        }
+{{ template "gin_ownership_guard" (dict "ep" $ep "var" "existing") }}
+{{ end }}
+{{ template "gin_parse_body" (dict "ep" $ep) }}
+{{ range $ep.FileUploads }}
+        if fh, ferr := c.FormFile("{{ .FormField }}"); ferr == nil {
+                if fh.Size > int64({{ .MaxSizeMB }}*1024*1024) {
+                        errorspkg.SendError(c, http.StatusBadRequest, "file_too_large", "{{ .Field }} max {{ .MaxSizeMB }}MB"); return
+                }
+{{ if .AllowedTypes }}          ct := fh.Header.Get("Content-Type")
+                allowed := false
+{{ range .AllowedTypes }}               if strings.HasPrefix(ct, "{{ . }}") { allowed = true }
+{{ end }}               if !allowed {
+                        errorspkg.SendError(c, http.StatusBadRequest, "invalid_file_type"); return
+                }
+{{ end }}               saved, serr := storagepkg.SaveUploadedFile(fh, "{{ .StoragePath }}")
+                if serr != nil {
+                        errorspkg.SendError(c, http.StatusInternalServerError, "file_upload_failed"); return
+                }
+
+		input.{{ .Field }} = &saved
+       }
+{{ end }}
+{{ if $ep.TrackChanges }}
+        // track_changes: log which fields the client sent AND that differ from
+        // existing. With the COALESCE partial update, nil fields keep the
+        // existing value.
+        changedFields := []string{}
+{{ range $ep.UpdateFields }}{{ if eq .Type "file" }}    // {{ .Name }} handled via the file upload above — tracked separately
+{{ else if .Nilable }}  // {{ .Name }} ({{ .Kind }}): compared via reflect.DeepEqual below
+{{ else if .IsPointer }}        if input.{{ .Name }} != nil && (existing.{{ .Name }} == nil || *input.{{ .Name }} != existing.{{ .Name }}) {
+                changedFields = append(changedFields, "{{ .Name }}")
+        }
+{{ else }}      if input.{{ .Name }} != existing.{{ .Name }} {
+                changedFields = append(changedFields, "{{ .Name }}")
+        }
+{{ end }}{{ end }}
+        if len(changedFields) > 0 {
+                log.Printf("{{ $ep.Model }} %v updated fields: %v", {{ $ep.RepoMethodIDExpr }}, changedFields)
+        }
+{{ end }}
+        // the DTO IS the params struct: set the id (+ owner narg) and hand it
+        // to the UPDATE query. COALESCE keeps nil fields at their old values.
+        input.ID = {{ $ep.RepoMethodIDExpr }}
+{{- if $ep.Ownership.Enabled }}
+{{- if $ep.Ownership.RBACDynamic }}
+        input.OwnerID = ownerIDPtr
+{{- else }}
+        input.OwnerID = &userID
+{{- end }}
+{{- end }}
+
+        updatedRow, err := h.Store.{{ $ep.SQLCMethod }}(ctx, input.Params())
+        if err != nil {
+                if errors.Is(err, sql.ErrNoRows) {
+                        errorspkg.SendError(c, http.StatusNotFound, "{{ $ep.Model | lower }}_not_found"); return
+                }
+                errorspkg.SendError(c, http.StatusInternalServerError, "update_failed", err.Error()); return
+        }
+{{ if $ep.RefetchMethod }}
+        // relations on this endpoint → RETURNING is just the PK (int64).
+        updatedID := updatedRow
+        row, err := h.Store.{{ $ep.RefetchMethod }}(ctx, {{ $ep.RefetchParams }}{
+                ID: updatedID,
+{{- if $ep.Ownership.Enabled }}
+{{- if $ep.Ownership.RBACDynamic }}
+                OwnerID: ownerIDPtr,
+{{- else }}
+                OwnerID: &userID,
+{{- end }}
+{{- end }}
+        })
+        if err != nil {
+                errorspkg.SendError(c, http.StatusInternalServerError, "fetch_after_update_failed", err.Error()); return
+        }
+{{ else }}
+        row := updatedRow
+{{ end }}
+{{ template "gin_render_custom_data" (dict "ep" $ep) }}
+{{ if $ep.CustomData }}
+        c.JSON(http.StatusOK, gin.H{
+                "data": {{ if $ep.Response.Converter }}resppkg.{{ $ep.Response.Converter }}(row){{ else }}resppkg.SuccessResponse{Message: "{{ $ep.Model }} updated"}{{ end }},
+{{ range $ep.CustomData }}              "{{ .Name }}": {{ .Var }},
+{{ end }}       }); return
+{{ else if $ep.Response.Converter }}
+        c.JSON(http.StatusOK, resppkg.{{ $ep.Response.Converter }}(row)); return
+{{ else }}
+        c.JSON(http.StatusOK, resppkg.SuccessResponse{Message: "{{ $ep.Model }} updated"}); return
+{{ end }}
+}
+{{- else if eq $ep.Type "delete" }}
+
+// {{ $ep.FuncName }} deletes a {{ $ep.Model | lower }}.
+// @Summary Delete {{ $ep.Model | lower }}
+// @Tags {{ $ep.Tag }}
+{{ range $ep.Middleware }}// @Security {{ . | capitalize }}Auth
+{{ end }}{{ range $ep.Params }}{{ if eq .Source "path" }}// @Param {{ .Name }} path {{ .SwaggerType }} true "{{ .Name }}"
+{{ end }}{{ end }}// @Success 200 {object} resppkg.SuccessResponse
+// @Failure 400 {object} resppkg.ErrorResponse
+// @Failure 403 {object} resppkg.ErrorResponse
+// @Failure 404 {object} resppkg.ErrorResponse
+// @Router {{ $ep.Path }} [delete]
+func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c *gin.Context) {
+{{ range $ep.Params }}{{ template "gin_parse_param" (dict "p" . "uid" $uid) }}{{ end }}
+        ctx := c.Request.Context()
+        _ = ctx
+{{ template "gin_claim_check" (dict "ep" $ep "uid" $uid) }}
+{{ template "gin_rbac_check" (dict "ep" $ep "uid" $uid) }}
+{{ if and $ep.Ownership.Enabled (eq $ep.Ownership.Verify "field") }}
+        // field-based ownership: fetch, check owner, then delete.
+{{ if $ep.FetchParams }}
+        existing, err := h.Store.{{ $ep.FetchMethod }}(ctx, {{ $ep.FetchParams }}{
+                ID: {{ $ep.RepoMethodIDExpr }},
+{{- if $ep.Ownership.RBACDynamic }}
+                OwnerID: ownerIDPtr,
+{{- else }}
+                OwnerID: &userID,
+{{- end }}
+        })
+{{ else }}
+        existing, err := h.Store.{{ $ep.FetchMethod }}(ctx, {{ $ep.RepoMethodIDExpr }})
+{{ end }}
+        if err != nil {
+                if errors.Is(err, sql.ErrNoRows) {
+                        errorspkg.SendError(c, http.StatusNotFound, "{{ $ep.Model | lower }}_not_found"); return
+                }
+                errorspkg.SendError(c, http.StatusInternalServerError, "fetch_failed", err.Error()); return
+        }
+{{ template "gin_ownership_guard" (dict "ep" $ep "var" "existing") }}
+{{ end }}
+{{ if $ep.SQLCParams }}
+        rowsAffected, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.SQLCParams }}{
+                ID: {{ $ep.RepoMethodIDExpr }},
+{{- if $ep.Ownership.Enabled }}
+{{- if $ep.Ownership.RBACDynamic }}
+                OwnerID: ownerIDPtr,
+{{- else }}
+                OwnerID: &userID,
+{{- end }}
+{{- end }}
+        })
+{{ else }}
+        rowsAffected, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.RepoMethodIDExpr }})
+{{ end }}
+        if err != nil {
+                errorspkg.SendError(c, http.StatusInternalServerError, "delete_failed", err.Error()); return
+        }
+        if rowsAffected == 0 {
+                errorspkg.SendError(c, http.StatusNotFound, "{{ $ep.Model | lower }}_not_found"); return
+        }
+
+        c.JSON(http.StatusOK, resppkg.SuccessResponse{Message: "{{ $ep.Model }} deleted"}); return
+}
+{{- else if eq $ep.Type "batch_delete" }}
+
+// {{ $ep.FuncName }} batch-deletes {{ $ep.Model | lower }}s.
+// @Summary Batch delete {{ $ep.Model | lower }}s
+// @Tags {{ $ep.Tag }}
+{{ range $ep.Middleware }}// @Security {{ . | capitalize }}Auth
+{{ end }}// @Param input body object true "IDs to delete"
+// @Success 200 {object} resppkg.SuccessResponse
+// @Failure 400 {object} resppkg.ErrorResponse
+// @Router {{ $ep.Path }} [delete]
+func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c *gin.Context) {
+{{ template "gin_claim_check" (dict "ep" $ep "uid" $uid) }}
+        ctx := c.Request.Context()
+        _ = ctx
+{{ template "gin_rbac_check" (dict "ep" $ep "uid" $uid) }}
+
+        var req struct {
+                IDs []string `json:"ids"`
+        }
+        if err := c.ShouldBindJSON(&req); err != nil || len(req.IDs) == 0 {
+                errorspkg.SendError(c, http.StatusBadRequest, "invalid_input", "ids required"); return
+        }
+        if len(req.IDs) > 500 {
+                errorspkg.SendError(c, http.StatusBadRequest, "too_many_ids", "at most 500 ids per request"); return
+        }
+{{ if eq $ep.PKKind "string" }}
+        ids := make([]string, 0, len(req.IDs))
+        for _, s := range req.IDs {
+                if s != "" {
+                        ids = append(ids, s)
+                }
+        }
+{{ else }}
+        ids := make([]{{ $ep.PKType }}, 0, len(req.IDs))
+        for _, s := range req.IDs {
+                if v, err := strconv.ParseInt(s, 10, 64); err == nil {
+                        ids = append(ids, {{ $ep.PKType }}(v))
+                }
+        }
+{{ end }}
+        if len(ids) == 0 {
+                errorspkg.SendError(c, http.StatusBadRequest, "invalid_ids"); return
+        }
+{{ if $ep.Ownership.Enabled }}
+{{- if $ep.Ownership.RBACDynamic }}
+        owner := ownerIDPtr
+{{- else }}
+        owner := &userID
+{{- end }}
+{{ else }}
+        var owner *{{ $uid.GoType }}
+{{ end }}
+
+        rowsAffected, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.SQLCParams }}{
+                Ids: ids,
+{{- if $ep.Ownership.Enabled }}
+                OwnerID: owner,
+{{- end }}
+        })
+        if err != nil {
+                errorspkg.SendError(c, http.StatusInternalServerError, "batch_delete_failed", err.Error()); return
+        }
+        _ = rowsAffected
+
+        c.JSON(http.StatusOK, resppkg.SuccessResponse{Message: "Batch delete successful"}); return
+}
+{{- end }}
+{{- end }}
+{{- /* ───────────────────────── custom getters ─────────────────────────
+        One handler per custom_getters[].controller block. They are wired
+        (sqlc method, params struct, response converter) by the same pass as
+        the CRUD endpoints; unique getters return one row, the others a page.
+*/ -}}
+{{- range $ep := $ctrl.GetterEndpoints }}
+
+// {{ $ep.FuncName }} — custom getter {{ $ep.GetterName }}{{ if $ep.Description }}: {{ $ep.Description }}{{ end }}.
+// @Summary {{ $ep.GetterName }}
+// @Tags {{ $ep.Tag }}
+// @Produce json
+{{ range $ep.Middleware }}// @Security {{ . | capitalize }}Auth
+{{ end }}{{ range $pp := $ep.PathParams }}// @Param {{ $pp.Name }} path string true "{{ $pp.Name }}"
+{{ end }}{{ if $ep.Pagination }}// @Param page query integer false "Page" default(1)
+// @Param page_size query integer false "Page size" default(10)
+{{ end }}{{ range $ep.QueryParams }}{{ if and (ne .Name "sort_by") (ne .Name "sort_order") }}// @Param {{ .Name }} query {{ .SwaggerType }} false "{{ .Name }}"
+{{ end }}{{ end }}{{ if $ep.Unique }}// @Success 200 {object} resppkg.{{ $ep.Response.Struct }}
+{{ else }}// @Success 200 {object} object{data=[]resppkg.{{ $ep.Response.Struct }},has_more=bool{{ if $ep.Pagination }},page=int,page_size=int{{ end }}}
+{{ end }}// @Failure 400 {object} resppkg.ErrorResponse
+// @Router {{ $ep.Path }} [{{ lower $ep.Method }}]
+func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c *gin.Context) {
+{{ template "gin_getter_path_params" $ep }}
+        ctx := c.Request.Context()
+        _ = ctx
+{{ template "gin_claim_check" (dict "ep" $ep "uid" $uid) }}
+{{ template "gin_rbac_check" (dict "ep" $ep "uid" $uid) }}
+{{- if $ep.Unique }}
+{{- if and (not $ep.PathParams) (not $ep.Ownership.Enabled) }}
+        row, err := h.Store.{{ $ep.SQLCMethod }}(ctx)
+{{- else }}
+        // ownership is in the SQL WHERE clause → a non-owner gets 404.
+        row, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.SQLCParams }}{
+{{- range $pp := $ep.PathParams }}
+                {{ $pp.ParamsField }}: {{ $pp.VarName }},
+{{- end }}
+{{- if $ep.Ownership.Enabled }}
+{{- if $ep.Ownership.RBACDynamic }}
+                OwnerID: ownerIDPtr,
+{{- else }}
+                OwnerID: &userID,
+{{- end }}
+{{- end }}
+        })
+{{- end }}
+        if err != nil {
+                if errors.Is(err, sql.ErrNoRows) {
+                        errorspkg.SendError(c, http.StatusNotFound, "{{ $ep.Model | lower }}_not_found"); return
+                }
+                errorspkg.SendError(c, http.StatusInternalServerError, "fetch_failed", err.Error()); return
+        }
+{{ template "gin_ownership_guard" (dict "ep" $ep "var" "row") }}
+{{ template "gin_render_custom_data" (dict "ep" $ep) }}
+{{- if $ep.CustomData }}
+        c.JSON(http.StatusOK, gin.H{
+                "data": {{ if $ep.Response.Converter }}resppkg.{{ $ep.Response.Converter }}(row){{ else }}row{{ end }},
+{{- range $ep.CustomData }}
+                "{{ .Name }}": {{ .Var }},
+{{- end }}
+        }); return
+{{- else if $ep.Response.Converter }}
+        c.JSON(http.StatusOK, resppkg.{{ $ep.Response.Converter }}(row)); return
+{{- else }}
+        c.JSON(http.StatusOK, row); return
+{{- end }}
+{{- else }}
+{{- if $ep.Pagination }}
+        page := utilspkg.Query[int](c, "page", 1)
+        pageSize := utilspkg.Query[int](c, "page_size", 10)
+        if page < 1 { page = 1 }
+        if pageSize < 1 || pageSize > 100 { pageSize = 10 }
+{{- end }}
+{{ template "gin_getter_query_params" $ep }}
+{{ template "gin_getter_list_params" (dict "ep" $ep "ctrl" $ctrl) }}
+        results, err := h.Store.{{ $ep.SQLCMethod }}(ctx, params)
+        if err != nil {
+                errorspkg.SendError(c, http.StatusInternalServerError, "fetch_failed", err.Error()); return
+        }
+{{ template "gin_render_custom_data" (dict "ep" $ep) }}
+{{- if $ep.Response.ConverterListName }}
+        items := resppkg.{{ $ep.Response.ConverterListName }}(results)
+{{- else }}
+        items := results
+{{- end }}
+        // has_more heuristic: a full page MIGHT mean more rows follow.
+        hasMore := {{ if $ep.Pagination }}len(results) == pageSize{{ else }}false{{ end }}
+
+        c.JSON(http.StatusOK, gin.H{
+                "data":     items,
+                "has_more": hasMore,
+{{- if $ep.Pagination }}
+                "page":      page,
+                "page_size": pageSize,
+{{- end }}
+{{- range $ep.CustomData }}
+                "{{ .Name }}": {{ .Var }},
+{{- end }}
+        }); return
+{{- end }}
+}
+{{- end }}
+{{- /* HANDLER_PART2 */ -}}
+
+{{- /* getter_path_params — typed path params of a custom getter. */ -}}
+{{- define "gin_getter_path_params" -}}
+{{- range $p := .PathParams }}
+{{- if $p.IsNumeric }}
+        {{ $p.VarName }} := utilspkg.Param[{{ $p.Type }}](c, "{{ $p.Name }}")
+        if {{ $p.VarName }} <= 0 {
+                errorspkg.SendError(c, http.StatusBadRequest, "invalid_{{ $p.Name }}"); return
+        }
+{{- else if eq $p.Type "bool" }}
+        {{ $p.VarName }}Str := utilspkg.Param[string](c, "{{ $p.Name }}")
+        if {{ $p.VarName }}Str != "true" && {{ $p.VarName }}Str != "false" {
+                errorspkg.SendError(c, http.StatusBadRequest, "invalid_{{ $p.Name }}"); return
+        }
+        {{ $p.VarName }} := {{ $p.VarName }}Str == "true"
+{{- else }}
+        {{ $p.VarName }} := utilspkg.Param[string](c, "{{ $p.Name }}")
+        if {{ $p.VarName }} == "" {
+                errorspkg.SendError(c, http.StatusBadRequest, "invalid_{{ $p.Name }}"); return
+        }
+{{- end }}
+{{- if $p.EnumName }}
+        if !typespkg.{{ $p.EnumName }}({{ $p.VarName }}).IsValid() {
+                errorspkg.SendError(c, http.StatusBadRequest, "invalid_{{ $p.Name }}"); return
+        }
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- /* getter_query_params — optional filters of a list getter (pointer vars). */ -}}
+{{- define "gin_getter_query_params" -}}
+{{- range $i, $p := .QueryParams }}
+{{- if and (ne $p.Name "sort_by") (ne $p.Name "sort_order") }}
+{{- if eq $p.GoParse "date" }}
+        var {{ $p.Name }}Val *time.Time
+        if s := utilspkg.Query[string](c, "{{ $p.Name }}"); s != "" {
+                if t, terr := time.Parse("{{ default $p.Format "2006-01-02" }}", s); terr == nil {
+                        {{ $p.Name }}Val = &t
+                }
+        }
+{{- else if eq $p.GoParse "int" }}
+        var {{ $p.Name }}Val *{{ $p.Type }}
+        if s := utilspkg.Query[string](c, "{{ $p.Name }}"); s != "" {
+                iv{{ $i }} := utilspkg.Query[{{ $p.Type }}](c, "{{ $p.Name }}", {{ default $p.Default "0" }})
+                {{ $p.Name }}Val = &iv{{ $i }}
+        }
+{{- else if eq $p.GoParse "bool" }}
+        var {{ $p.Name }}Val *bool
+        if s := utilspkg.Query[string](c, "{{ $p.Name }}", ""); s != "" {
+                b := s == "true"
+                {{ $p.Name }}Val = &b
+        }
+{{- else }}
+        var {{ $p.Name }}Val *string
+        if s := utilspkg.Query[string](c, "{{ $p.Name }}", "{{ default $p.Default "" }}"); s != "" {
+{{- if $p.EnumName }}
+                if !typespkg.{{ $p.EnumName }}(s).IsValid() {
+                        errorspkg.SendError(c, http.StatusBadRequest, "invalid_{{ $p.Name }}"); return
+                }
+{{- end }}
+                {{ $p.Name }}Val = &s
+        }
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- /* getter_list_params — db.<Query>Params literal of a list getter. */ -}}
+{{- define "gin_getter_list_params" -}}
+{{- $ep := .ep }}{{ $ctrl := .ctrl }}
+{{- if $ep.Pagination }}
+        pageSize32 := int32(pageSize)
+{{- end }}
+        params := {{ $ep.SQLCParams }}{
+{{- if $ctrl.SoftDeleteEnabled }}
+                IncludeDeleted: false,
+{{- end }}
+{{- if $ep.Ownership.Enabled }}
+{{- if $ep.Ownership.RBACDynamic }}
+                OwnerID: ownerIDPtr,
+{{- else }}
+                OwnerID: &userID,
+{{- end }}
+{{- end }}
+{{- if $ep.Pagination }}
+                Lim: &pageSize32,
+                Off: int32((page - 1) * pageSize),
+{{- else }}
+                Lim: nil,
+                Off: 0,
+{{- end }}
+{{- range $p := $ep.QueryParams }}
+{{- if eq $p.Name "sort_by" }}
+                SortBy: utilspkg.Query[string](c, "sort_by", "{{ default $p.Default "created_at" }}"),
+{{- else if eq $p.Name "sort_order" }}
+                SortDir: utilspkg.Query[string](c, "sort_order", "{{ default $p.Default "desc" }}"),
+{{- else }}
+                {{ $p.ParamsField }}: {{ $p.Name }}Val,
+{{- end }}
+{{- end }}
+{{- range $pp := $ep.PathParams }}
+                {{ $pp.ParamsField }}: {{ $pp.VarName }},
+{{- end }}
+        }
+{{- end -}}
+
+

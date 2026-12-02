@@ -1,0 +1,140 @@
+
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+{{- $ctx := . -}}
+{{- $rm := .Routes -}}
+{{- $rbacSuffix := "" -}}
+{{- if .RBACEnabled }}{{- $rbacSuffix = ", rbacSvc" -}}{{- end}}
+
+package routes
+
+import (
+	"github.com/gin-gonic/gin"
+{{- if .SessionEnabled}}
+	"github.com/gin-contrib/sessions"
+{{- end}}
+{{- if .WebSocketEnabled}}
+	wsbase "{{ $cfg.Project.Module }}/internal/websocket"
+	utilspkg "{{ $cfg.Project.Module }}/pkg/utils"
+{{- end}}
+
+	"{{ $cfg.Project.Module }}/internal/api/handlers"
+{{- if .TemplateEngineEnabled }}
+	webauth "{{ $cfg.Project.Module }}/internal/web/auth"
+	dashboard "{{ $cfg.Project.Module }}/internal/web/dashboard"
+{{- end }}
+	"{{ $cfg.Project.Module }}/internal/api/middleware"
+	repopkg "{{ $paths.Repository }}"
+	"{{ $paths.Config }}"
+{{- if .RBACEnabled}}
+	rbacpkg "{{ $paths.RBAC }}"
+{{- end}}
+)
+
+func SetupRoutes(
+	app *gin.Engine,
+	dbconn *repopkg.Store,
+	cfg *config.Config,
+{{- if .RBACEnabled}}
+	rbacSvc *rbacpkg.RBACService,
+{{- end}}
+) {
+{{- if .RBACEnabled}}
+	middleware.RBACService = rbacSvc
+{{- end}}
+	// the sqlc store for middleware (ApiAuth, RBAC checks, ...), assigned once like RBACService
+	middleware.Store = dbconn
+	middleware.SetupGlobalMiddleware(app)
+{{- if .ObservabilityEnabled }}
+	// idempotency / cache / circuit breakers: after the global middleware, before the routes
+	middleware.SetupObservabilityLate(app)
+{{- end }}
+	setupAPIRoutes(app, dbconn, cfg{{ if .RBACEnabled}}, rbacSvc{{end}})
+{{- if .TemplateEngineEnabled}}
+	setupWebRoutes(app, dbconn, cfg{{ if .RBACEnabled}}, rbacSvc{{end}})
+{{- end}}
+{{- if .WebSocketEnabled}}
+	setupWebSocketRoutes(app, dbconn, cfg)
+{{- end}}
+{{- if .PaymentEnabled}}
+	setupPaymentRoutes(app, cfg)
+{{- end}}
+	_ = dbconn
+}
+
+func setupAPIRoutes(app *gin.Engine, dbconn *repopkg.Store, cfg *config.Config{{ if .RBACEnabled}}, rbacSvc *rbacpkg.RBACService{{end}}) {
+	// route paths below are absolute (/api/...), so the group has no prefix
+	api := app.Group("")
+{{- range $cat, $grp := $rm.APIGrouped}}
+
+	// {{ $cat }} ({{ len $grp.Routes}} routes)
+	{
+{{- range $grp.Handlers}}
+		{{ .Var }} := {{ .Pkg }}.{{ .Call }}
+{{- end}}
+		g := api.Group("")
+{{- range $grp.Routes}}
+		g.Handle("{{ .Method}}", "{{ .Path}}", {{ route_mw_pre .Middleware "middleware" }}{{ .HandlerVar}}.{{ .MethodName}})
+{{- end}}
+	}
+{{- end}}
+}
+
+{{- if .TemplateEngineEnabled}}
+func setupWebRoutes(app *gin.Engine, dbconn *repopkg.Store, cfg *config.Config{{ if .RBACEnabled}}, rbacSvc *rbacpkg.RBACService{{end}}) {
+	web := app.Group("/")
+{{- if .SessionEnabled}}
+	middleware.SetupWebMiddleware(web, cfg)
+{{- end}}
+{{- range $cat, $grp := $rm.WebGrouped}}
+
+	// {{ $cat }} web routes
+	{
+{{- range $grp.Handlers}}
+		{{ .Var }} := {{ .Pkg }}.{{ .Call }}
+{{- end}}
+		g := web.Group("")
+{{- range $grp.Routes}}
+		g.Handle("{{ .Method}}", "{{ .Path}}", {{ route_mw_pre .Middleware "middleware" }}{{ .HandlerVar}}.{{ .MethodName}})
+{{- end}}
+	}
+{{- end}}
+}
+{{- end}}
+
+{{- if .WebSocketEnabled}}
+
+// setupWebSocketRoutes — Gin variant. Gin doesn't ship a websocket helper:
+// the route closure extracts user_id + role from the gin context (c.Set by
+// the auth middleware) and passes them with the raw writer + request — the
+// gorilla upgrade happens inside UnifiedWebSocketHandler.
+func setupWebSocketRoutes(app *gin.Engine, dbconn *repopkg.Store, cfg *config.Config) {
+	wsHandler := wsbase.NewWSHandler(dbconn)
+	wsGroup := app.Group("/ws")
+	wsGroup.GET("/api", func(c *gin.Context) {
+		_ = wsHandler.UnifiedWebSocketHandler(c.Writer, c.Request,
+			utilspkg.Locals[{{ .UserIDType.GoType }}](c, "user_id"),
+			utilspkg.Locals[string](c, "role"))
+	})
+}
+{{- end}}
+
+{{- if .PaymentEnabled}}
+
+// setupPaymentRoutes — Gin variant. Auto-wires the payment REST endpoints
+// (POST /intent /confirm /refund) on the controller's base path with the
+// user's middleware list applied. Webhook routes bypass auth (signature
+// verification instead).
+func setupPaymentRoutes(app *gin.Engine, cfg *config.Config) {
+	payHandler := handlers.NewPaymentHandler(config.Store)
+
+	payGroup := app.Group("{{ .PaymentControllerPath}}")
+{{- range $mw := .PaymentMiddleware }}
+	payGroup.Use(middleware.{{ mw_func $mw }}())
+{{- end}}
+	payHandler.RegisterRoutes(payGroup)
+
+	webhookGroup := app.Group("{{ .PaymentControllerPath}}/webhook")
+	payHandler.RegisterWebhookRoutes(webhookGroup)
+}
+{{- end}}

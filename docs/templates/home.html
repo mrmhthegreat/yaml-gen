@@ -1,0 +1,160 @@
+{{template "head" .}}
+{{template "topbar" .}}
+<main id="main">
+
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow">Open source · MIT · Fiber v3 · Gin · Chi</p>
+      <h1>Describe your backend once.<br>Generate the whole thing.</h1>
+      <p class="lead">yaml-gen validates a single YAML file and generates a complete Go project: type-safe SQL, REST API, auth and RBAC, realtime, queues, payments, Docker, Kubernetes and CI. Plain Go, no runtime dependency on the tool.</p>
+      <div class="cta">
+        <a class="btn primary" href="{{.Root}}docs/quickstart/">Get started</a>
+        <a class="btn" href="{{.Root}}docs/">Read the docs</a>
+      </div>
+      <div class="install" data-copy="go build -o bin/yaml-gen ./cmd/generator">
+        <code><span class="prompt">$</span> go build -o bin/yaml-gen ./cmd/generator</code>
+        <button type="button" class="copy" aria-label="Copy install command">Copy</button>
+      </div>
+    </div>
+
+    <div class="hero-visual" aria-label="Example: m.yaml in, project out">
+      <div class="pane">
+        <div class="pane-bar"><i></i><i></i><i></i><span>m.yaml</span></div>
+<pre><code><span class="k">project</span>:
+  <span class="k">module</span>: github.com/acme/shop
+  <span class="k">framework</span>: <span class="v">fiber</span>   <span class="c"># fiber | gin | chi</span>
+
+<span class="k">authentication</span>:
+  <span class="k">enabled</span>: <span class="v">true</span>
+<span class="k">rbac</span>:
+  <span class="k">enabled</span>: <span class="v">true</span>
+
+<span class="k">models</span>:
+  - <span class="k">name</span>: Product
+    <span class="k">pagination</span>: <span class="v">true</span>
+    <span class="k">fields</span>:
+      - { name: Name,  type: string }
+      - { name: Price, type: float64 }</code></pre>
+      </div>
+      <div class="arrow" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m0 0l-6-6m6 6l6-6"/></svg>
+        <code>yaml-gen --generate</code>
+      </div>
+      <div class="pane">
+        <div class="pane-bar"><i></i><i></i><i></i><span>generated/</span></div>
+<pre><code>backend/    <span class="c"># handlers, routes, middleware</span>
+shared/     <span class="c"># sqlc db, dto, jwt, queue, cron …</span>
+infra/      <span class="c"># docker, k8s, security</span>
+.github/    <span class="c"># CI for your project</span>
+sqlc.yaml  permissions.yaml  go.work</code></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap stats">
+    <div><strong>30+</strong><span>config modules</span></div>
+    <div><strong>3</strong><span>HTTP frameworks</span></div>
+    <div><strong>0</strong><span>runtime dependency on yaml-gen</span></div>
+    <div><strong>MIT</strong><span>licensed</span></div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <h2>Everything a production API needs</h2>
+    <p class="sub">Switch features on in YAML. The validator tells you what else each one requires.</p>
+    <div class="grid3">
+      <div class="feature">
+        <div class="ico"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.5 5.5V18c0 1.6 3.4 2.9 7.5 2.9s7.5-1.3 7.5-2.9V5.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.5 11.8c0 1.6 3.4 2.9 7.5 2.9s7.5-1.3 7.5-2.9" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></div>
+        <h3>Type-safe SQL</h3><p>Schema and queries generated for sqlc with pgx/v5. DTOs alias the sqlc params, so nothing is duplicated.</p>
+      </div>
+      <div class="feature">
+        <div class="ico"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 10.5V7a3.5 3.5 0 017 0v3.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></div>
+        <h3>Auth &amp; RBAC</h3><p>Email/password, OTP, social login, sessions, JWT, roles and permissions with ownership checks.</p>
+      </div>
+      <div class="feature">
+        <div class="ico"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M13 2.5 4.6 12.6a.45.45 0 00.34.74h5.2l-1.1 7.4 8.4-10.1a.45.45 0 00-.34-.74h-5.2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></div>
+        <h3>Realtime</h3><p>WebSocket hub, SSE, chat and push notifications wired to your roles.</p>
+      </div>
+      <div class="feature">
+        <div class="ico"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+        <h3>Background work</h3><p>Queues, cron jobs (optionally stored in the database) and outgoing webhooks.</p>
+      </div>
+      <div class="feature">
+        <div class="ico"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 10h18" stroke="currentColor" stroke-width="1.8"/><path d="M6.5 14.5h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+        <h3>Payments &amp; storage</h3><p>Payment providers and file storage. Secrets are read from environment variables, never YAML.</p>
+      </div>
+      <div class="feature">
+        <div class="ico"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 2.8 3.8 7v10L12 21.2 20.2 17V7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.8 7 12 11.6 20.2 7M12 11.6v9.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></div>
+        <h3>Ops ready</h3><p>Swagger, metrics, logs, traces, Docker, Kubernetes manifests and GitHub Actions workflows.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section alt">
+  <div class="wrap">
+    <h2>From config to running service</h2>
+    <p class="sub">Four steps from an empty folder to a project you own.</p>
+    <ol class="steps">
+      <li><span>1</span><div><h3>Describe</h3><p>Write models and toggle features in <code>m.yaml</code>. Start from the bundled, fully commented example.</p></div></li>
+      <li><span>2</span><div><h3>Validate</h3><p>Typed loading, shorthand coercion and a dependency matrix catch mistakes before anything is written.</p></div></li>
+      <li><span>3</span><div><h3>Generate</h3><p>One command writes the project, runs sqlc, formats the code and fixes imports.</p></div></li>
+      <li><span>4</span><div><h3>Own it</h3><p>The output is ordinary Go. Edit write-once files freely; regenerate the rest whenever the YAML changes.</p></div></li>
+    </ol>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap split">
+    <div>
+      <h2>Switch frameworks with one line</h2>
+      <p class="sub left">The data layer, auth and infrastructure are shared. Only the HTTP layer changes, and CI builds all three on every commit.</p>
+      <ul class="checks">
+        <li><strong>Fiber v3</strong>: fast, Express-style routing</li>
+        <li><strong>Gin</strong>: popular and batteries-included</li>
+        <li><strong>Chi</strong>: lightweight, standard <code>net/http</code></li>
+      </ul>
+    </div>
+    <div class="pane single">
+      <div class="pane-bar"><i></i><i></i><i></i><span>m.yaml</span></div>
+<pre><code><span class="k">project</span>:
+  <span class="k">framework</span>: <span class="v">gin</span>   <span class="c"># fiber | gin | chi</span></code></pre>
+    </div>
+  </div>
+</section>
+
+<section class="section alt">
+  <div class="wrap">
+    <h2>Quick start</h2>
+    <p class="sub">Requires Go 1.26+. Install <code>sqlc</code> to generate the database layer in the same run.</p>
+    <div class="terminal">
+      <div class="pane-bar"><i></i><i></i><i></i><span>terminal</span><button type="button" class="copy" data-target="qs" aria-label="Copy commands">Copy</button></div>
+<pre id="qs"><code>git clone https://github.com/mrmhthegreat/yaml-gen.git &amp;&amp; cd yaml-gen
+go build -o bin/yaml-gen ./cmd/generator
+bin/yaml-gen --config m.yaml --validate-only
+bin/yaml-gen --config m.yaml --generate</code></pre>
+    </div>
+    <p class="center"><a class="btn primary" href="{{.Root}}docs/quickstart/">Follow the full quickstart</a> <a class="btn" href="{{.Root}}reference/">Browse the config reference</a></p>
+  </div>
+</section>
+
+<section class="section cta-band">
+  <div class="wrap">
+    <h2>Build the boring parts in seconds</h2>
+    <p>yaml-gen is free and open source. Star it, try it, and tell us what to generate next.</p>
+    <p><a class="btn primary" href="{{.Repo}}">Star on GitHub</a> <a class="btn" href="{{.Repo}}/issues">Open an issue</a></p>
+  </div>
+</section>
+</main>
+
+<footer class="footer"><div class="wrap foot-grid">
+  <div><a class="brand" href="{{.Root}}"><img src="{{.Root}}assets/logo.svg" alt="" width="22" height="22"><span>yaml-gen</span></a><p class="muted">Go backends from one YAML file.</p></div>
+  <div><p class="nav-title">Docs</p><a href="{{.Root}}docs/installation/">Installation</a><a href="{{.Root}}docs/quickstart/">Quickstart</a><a href="{{.Root}}docs/cli/">CLI</a><a href="{{.Root}}reference/">Config reference</a></div>
+  <div><p class="nav-title">Project</p><a href="{{.Repo}}">GitHub</a><a href="{{.Repo}}/releases">Releases</a><a href="{{.Root}}docs/contributing/">Contributing</a><a href="{{.Repo}}/blob/main/SECURITY.md">Security</a></div>
+  <div><p class="nav-title">Legal</p><a href="{{.Repo}}/blob/main/LICENSE">MIT License</a><a href="{{.Repo}}/blob/main/CODE_OF_CONDUCT.md">Code of Conduct</a></div>
+</div><div class="wrap copy-row">© yaml-gen contributors</div></footer>
+{{template "searchmodal" .}}

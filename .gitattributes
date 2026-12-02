@@ -1,0 +1,4 @@
+*.html linguist-detectable=false
+*.gohtml linguist-detectable=false
+*.tmpl linguist-detectable=false
+*.tpl linguist-detectable=false

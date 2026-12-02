@@ -1,0 +1,17 @@
+
+{{- $ctx := . -}}
+
+package dto
+
+{{- range .JWTWithEndpoints }}
+{{- $name := go_field .Name }}
+// {{ $name }}Input is the request body for the {{ .Name }} token endpoint
+type {{ $name }}Input struct {
+{{- range .Claims }}
+{{- $src := or2 .Source "input" }}
+{{- if eq $src "input" }}
+	{{ go_field .Name }} {{ or2 .Type "string" }} `json:"{{ .Name }}"`
+{{- end }}
+{{- end }}
+}
+{{- end }}

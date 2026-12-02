@@ -1,0 +1,74 @@
+{{- if .FCMEnabled -}}
+{{- $fcm := .FCM -}}
+{{- $rbacOn := .RBACEnabled -}}
+{{- $needUser := .FCMDashNeedUser -}}
+{{- $cfg := .Config -}}
+{{- $mw := .Middleware -}}
+{{- $uid := .UserIDType -}}
+{{- $paths := .Paths -}}
+
+package dashboard
+
+import (
+	"net/http"
+	"github.com/gin-gonic/gin"
+	"github.com/bytedance/sonic"
+	repopkg "{{ $paths.Repository }}"
+
+	rbacpkg "{{ $paths.RBAC }}"
+{{- if $needUser }}
+	errorspkg "{{ $cfg.Project.Module }}/pkg/errors"
+	utilspkg "{{ $cfg.Project.Module }}/pkg/utils"
+{{- end }}
+)
+
+type FCMHandler struct {
+	Store *repopkg.Store // sqlc store, passed in by routes (like the API controllers)
+	RBACService *rbacpkg.RBACService
+}
+
+func NewFCMHandler(store *repopkg.Store, rbacService *rbacpkg.RBACService) *FCMHandler {
+	return &FCMHandler{Store: store, RBACService: rbacService}
+}
+
+{{- if .FCMDashPagesNotifications }}
+func (h *FCMHandler) GetNotificationPage(c *gin.Context) {
+	userID := utilspkg.Locals[{{ $uid.GoType }}](c, "user_id")
+	if userID {{ $uid.ZeroCheck }} {
+		c.Redirect(http.StatusFound, "/login"); return
+	}
+{{- if $rbacOn }}
+	role := utilspkg.Locals[string](c, "role"); hasRole := role != ""
+	if !hasRole {
+		c.Redirect(http.StatusFound, "/login"); return
+	}
+{{- end }}
+	ctx := c.Request.Context()
+	_ = ctx
+	renderContext := gin.H{
+		"title":    "Notifications",
+		"apiBase":  "{{ or2 $fcm.Controller.BasePath "/api" }}",
+		"basePath": "{{ .FCMDashBasePath }}",
+	}
+{{- if $needUser }}
+	store := h.Store
+	user, err := store.AuthGetUserByID(c.Request.Context(), userID)
+	if err != nil {
+		errorspkg.SendError(c, http.StatusInternalServerError, "server_error"); return
+	}
+	renderContext["user"] = user
+{{- end }}
+{{- if $rbacOn }}
+	perms := rbacpkg.GetUserPermsForTemplate(role, userID, ctx, h.RBACService)
+	permsJson, _ := sonic.Marshal(perms)
+	renderContext["perms"] = string(permsJson)
+{{- end }}
+{{- if and $mw $mw.CSRF.Enabled }}
+	if token := utilspkg.CSRFToken(c, "{{ $mw.CSRF.ContextKey }}"); token != "" {
+		renderContext["csrfToken"] = token
+	}
+{{- end }}
+	utilspkg.Render(c, "admin/notifications", renderContext); return
+}
+{{- end }}
+{{- end }}

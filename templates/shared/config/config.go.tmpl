@@ -1,0 +1,110 @@
+{{- $cfg := .Config -}}
+{{- $paths := .Paths -}}
+
+package config
+
+import (
+	"log"
+
+	"github.com/spf13/viper"
+{{- if and $cfg.Storage $cfg.Storage.Enabled }}
+	"{{ $paths.Storage }}"
+{{- end }}
+)
+
+// Config holds the application configuration
+type Config struct {
+	Server ServerConfig
+{{- if and $cfg.Session $cfg.Session.Enabled }}
+	Session SessionConfig
+{{- end }}
+{{- if and $cfg.Redis $cfg.Redis.Enabled }}
+	Redis RedisConfig
+{{- end }}
+{{- if and $cfg.FCM $cfg.FCM.Enabled }}
+	FCM FCMConfig
+{{- end }}
+{{- if $cfg.Authentication  }}
+{{- range $name, $p := $cfg.Authentication.SocialAuth }}
+{{- if $p.Enabled }}
+{{- if eq $name "google" }}
+	GoogleOAuth GoogleOAuthConfig
+{{- else if eq $name "facebook" }}
+	FacebookOAuth FacebookOAuthConfig
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+	MiddlewareSecrets map[string]string
+}
+
+type ServerConfig struct {
+{{- if and $cfg.Middleware $cfg.Middleware.Maintenance.Enabled }}
+	MaintenanceMode    bool
+	MaintenanceEndTime string
+{{- end }}
+}
+
+{{- if and $cfg.Session $cfg.Session.Enabled }}
+type SessionConfig struct {
+	SecretKey     string
+	CookiesSecret string
+}
+{{- end }}
+
+{{- if and $cfg.Redis $cfg.Redis.Enabled }}
+type RedisConfig struct {
+	Host        string
+	Password    string
+	DB          int
+	SessionAddr string
+}
+{{- end }}
+
+{{- if and $cfg.FCM $cfg.FCM.Enabled }}
+type FCMConfig struct {
+	FilePath   string
+	ProjectID  string
+	AdminTopic string
+}
+{{- end }}
+
+{{- if $cfg.Authentication  }}
+{{- range $name, $p := $cfg.Authentication.SocialAuth }}
+{{- if and $p.Enabled (eq $name "google") }}
+type GoogleOAuthConfig struct {
+	ClientID     string
+	ClientSecret string
+	RedirectURL  string
+}
+{{- end }}
+{{- if and $p.Enabled (eq $name "facebook") }}
+type FacebookOAuthConfig struct {
+	ClientID     string
+	ClientSecret string
+	RedirectURL  string
+}
+{{- end }}
+{{- end }}
+{{- end }}
+
+var AppConfig *Config
+
+// Init loads configuration via viper and populates AppConfig.
+func Init() {
+	viper.SetConfigName("config")
+	viper.AddConfigPath(".")
+	if err := viper.ReadInConfig(); err!=nil  {
+		log.Println("⚠️  No config file found, relying on real environment variables:", err)
+	}
+	viper.AutomaticEnv()
+	setDefaults()
+	AppConfig = &Config{MiddlewareSecrets: map[string]string{}}
+	populateFromViper(AppConfig)
+	InitDB()
+{{- if and $cfg.Storage $cfg.Storage.Enabled }}
+	storage.Getenv = viper.GetString
+	storage.Init()
+{{- end }}
+	log.Println("✅ Configuration loaded successfully")
+}

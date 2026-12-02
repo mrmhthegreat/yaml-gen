@@ -1,0 +1,23 @@
+{{- /* Superadmin partial — preloader.
+   Sub-template name: superadmin/partials/preloader
+   (referenced by errors/{500,404,403,503,maintenance}.html via
+   {{template "superadmin/partials/preloader"}}).
+
+   Emitted ONCE under html/templates/superadmin/partials/preloader.html as a
+   write-once file (user can hand-edit after first generation).
+
+   This is the same spinner as the dashboard preloader (a centered full-screen
+   white/black overlay with a 16x16 spinning border circle), but exposed under
+   a separate sub-template name so the error pages — which are standalone
+   documents without the dashboard sidebar/header — can include it without
+   pulling in the entire dashboard layout.
+
+   Runtime context (Alpine.js reactive state — the parent page exposes
+   `loaded` on its x-data root):
+     loaded       — boolean; while false, the preloader shows.
+*/ -}}
+{{ define "superadmin/partials/preloader" }}
+<div x-show="loaded" class="fixed left-0 top-0 z-999999 flex h-screen w-screen items-center justify-center bg-white dark:bg-black">
+  <div class="h-16 w-16 animate-spin rounded-full border-4 border-solid border-primary border-t-transparent"></div>
+</div>
+{{ end }}

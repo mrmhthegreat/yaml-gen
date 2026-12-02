@@ -1,0 +1,70 @@
+{{- $cfg := .Config -}}
+permissions:
+{{- if $cfg.Authentication.Enabled }}
+  - key: auth.login
+    display_name: Login
+    description: Authenticate and receive a token
+    category: auth
+  - key: auth.register
+    display_name: Register
+    description: Create a new account
+    category: auth
+  - key: profile.view
+    display_name: View Profile
+    description: View own profile
+    category: profile
+  - key: profile.edit
+    display_name: Edit Profile
+    description: Edit own profile
+    category: profile
+{{- end }}
+
+{{- range $cfg.Models }}
+{{- $ml := lower .Name }}
+{{- if .Controller }}
+{{- if .Controller.Enabled }}
+  - key: {{ $ml }}.view
+    display_name: View {{ .Name }}
+    description: List and view all {{ .Name }} records
+    category: {{ $ml }}
+  - key: {{ $ml }}.create
+    display_name: Create {{ .Name }}
+    description: Create new {{ .Name }} records
+    category: {{ $ml }}
+  - key: {{ $ml }}.update
+    display_name: Update {{ .Name }}
+    description: Update existing {{ .Name }} records
+    category: {{ $ml }}
+  - key: {{ $ml }}.delete
+    display_name: Delete {{ .Name }}
+    description: Delete {{ .Name }} records
+    category: {{ $ml }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- if and $cfg.RBAC $cfg.RBAC.Enabled }}
+  - key: rbac.roles.manage
+    display_name: Manage RBAC Roles
+    description: Create, update, and delete roles
+    category: rbac
+  - key: rbac.overrides.manage
+    display_name: Manage Permission Overrides
+    description: Set user-level permission overrides
+    category: rbac
+{{- end }}
+
+role_defaults:
+{{- if $cfg.RBAC }}
+{{- range $cfg.RBAC.Roles }}
+{{- if eq .Name $cfg.RBAC.AllPrivileges }}
+  {{ .Name }}:
+    - "*"
+{{- else }}
+  {{ .Name }}:
+    - {{ .Name }}.dashboard.view
+    - profile.view
+    - profile.edit
+{{- end }}
+{{- end }}
+{{- end }}

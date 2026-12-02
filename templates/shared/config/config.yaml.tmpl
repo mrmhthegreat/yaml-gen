@@ -1,0 +1,54 @@
+{{- $cfg := .Config -}}
+# Every key is an env-var NAME — config.go reads these via viper.
+
+# --- Database ---
+{{ .Database.URLEnv }}: "postgres://user:password@localhost:5432/dbname?sslmode=disable"
+
+{{- if and $cfg.Redis $cfg.Redis.Enabled }}
+# --- Redis ---
+{{ $cfg.Redis.HostEnv }}: "localhost:6379"
+{{ $cfg.Redis.PasswordEnv }}: ""
+{{ $cfg.Redis.DBEnv }}: "0"
+{{- end }}
+
+{{- if and $cfg.Middleware $cfg.Middleware.APIAuth.Enabled }}
+# --- JWT ---
+{{ $cfg.Middleware.APIAuth.SecretKeyEnv }}: "change-me-to-a-very-long-random-secret"
+{{- end }}
+
+{{- if and $cfg.Session $cfg.Session.Enabled }}
+# --- Session ---
+{{ $cfg.Session.SecretKeyEnv }}: "change-me-session-secret"
+{{ or2 $cfg.Session.CookiesSecretKeyEnv "COOKIES_SECRET_KEY" }}: "change-me-cookies-secret"
+{{- end }}
+
+{{- if and $cfg.Email $cfg.Email.Enabled }}
+# --- SMTP Email ---
+{{ $cfg.Email.SMTPHostEnv }}: "smtp.gmail.com"
+{{ $cfg.Email.SMTPPortEnv }}: "587"
+{{ $cfg.Email.SMTPUserEnv }}: "your-email@gmail.com"
+{{ $cfg.Email.SMTPPasswordEnv }}: "your-app-password"
+{{- end }}
+
+{{- if and $cfg.IMAP $cfg.IMAP.Enabled }}
+# --- IMAP ---
+{{ $cfg.IMAP.HostEnv }}: "imap.gmail.com"
+{{ $cfg.IMAP.PortEnv }}: "993"
+{{ $cfg.IMAP.UserEnv }}: "your-email@gmail.com"
+{{ $cfg.IMAP.PasswordEnv }}: "your-app-password"
+{{- end }}
+
+{{- if and $cfg.FCM $cfg.FCM.Enabled }}
+# --- FCM ---
+{{ $cfg.FCM.CredentialsPathEnv }}: "./serviceAccountKey.json"
+{{ $cfg.FCM.ProjectIDEnv }}: "your-firebase-project-id"
+{{- end }}
+
+{{- if and $cfg.Storage $cfg.Storage.Enabled }}
+# --- Storage ---
+{{ $cfg.Storage.ProviderEnv }}: "local"
+{{- end }}
+
+# --- Server ---
+PORT: "{{ or2 (printf "%s" $cfg.Server.DefaultPort) "3000" }}"
+RUN_MIGRATIONS: "true"

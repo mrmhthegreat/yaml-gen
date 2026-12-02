@@ -1,0 +1,6 @@
+{
+  "name": "dashboard-e2e",
+  "private": true,
+  "scripts": {"test": "node e2e.test.js"},
+  "devDependencies": {"alpinejs": "3.13.3", "jsdom": "24.1.3"}
+}

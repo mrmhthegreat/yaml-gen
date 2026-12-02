@@ -1,0 +1,54 @@
+{{- /* Shared UI components — WRITE-ONCE: edit freely, yaml-gen never overwrites this file.
+
+   Every dashboard page uses these instead of copy-pasting markup, so changing a
+   button, a badge, a menu item or the row actions HERE changes them EVERYWHERE.
+
+   Call with dict (registered by the generated app):
+     {{template "ui/button" (dict "Label" "Save" "Variant" "primary" "Type" "submit")}}
+     {{template "ui/link_button" (dict "Label" "New post" "Href" "/admin/post/new")}}
+     {{template "ui/badge" (dict "Label" "Active" "Color" "success")}}
+     {{template "ui/nav_item" (dict "Href" "/admin/post/" "Key" "Post" "Label" "Posts" "Perms" "perms['post.view']" "Icon" "<path d=\"…\"/>")}}
+     {{template "ui/table_actions" (dict "Base" "/dashboard/posts" "ID" .ID "Perm" "post")}}   (server-rendered rows)
+     {{template "ui/row_actions" .}}   (rows drawn in the browser by the generated list pages)
+   SEO tags live in the generated seo/seo.html (configured under `seo:` in m.yaml). */ -}}
+
+{{define "ui/button"}}
+<button type="{{or .Type "button"}}"{{if .Click}} @click="{{.Click}}"{{end}} class="inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition {{if eq (or .Variant "primary") "primary"}}bg-brand-500 text-white hover:bg-brand-600{{else if eq .Variant "danger"}}bg-error-500 text-white hover:bg-error-600{{else}}border border-gray-300 text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5{{end}}">{{.Label}}</button>
+{{end}}
+
+{{define "ui/link_button"}}
+<a href="{{.Href}}" class="inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition {{if eq (or .Variant "primary") "primary"}}bg-brand-500 text-white hover:bg-brand-600{{else if eq .Variant "danger"}}bg-error-500 text-white hover:bg-error-600{{else}}border border-gray-300 text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5{{end}}">{{.Label}}</a>
+{{end}}
+
+{{define "ui/badge"}}
+<span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium {{if eq .Color "success"}}bg-success-50 text-success-600{{else if eq .Color "warning"}}bg-warning-50 text-warning-600{{else if eq .Color "error"}}bg-error-50 text-error-600{{else}}bg-gray-100 text-gray-700 dark:bg-white/5 dark:text-gray-300{{end}}">{{.Label}}</span>
+{{end}}
+
+{{define "ui/nav_item"}}
+<li{{if .Perms}} x-show="{{.Perms}}"{{end}}>
+  <a href="{{.Href}}" class="menu-item group" :class="(selected === '{{.Key}}'){{if .Page}} && (page === '{{.Page}}'){{end}} ? 'menu-item-active' : 'menu-item-inactive'">
+    {{- if .Icon}}
+    <svg :class="(selected === '{{.Key}}') ? 'menu-item-icon-active' : 'menu-item-icon-inactive'" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">{{safe .Icon}}</svg>
+    {{- end}}
+    <span class="menu-item-text" :class="sidebarToggle ? 'lg:hidden' : ''"{{if .LabelKey}} x-text="trans.{{.LabelKey}}"{{end}}>{{.Label}}</span>
+  </a>
+</li>
+{{end}}
+
+{{define "ui/table_actions"}}
+<div class="flex items-center gap-2">
+  <a href="{{.Base}}/{{.ID}}/get" title="View" x-show="perms['{{.Perm}}.view'] || perms['{{.Perm}}.manage']" class="text-gray-500 hover:text-brand-500">View</a>
+  <a href="{{.Base}}/{{.ID}}/edit" title="Edit" x-show="perms['{{.Perm}}.manage']" class="text-gray-500 hover:text-brand-500">Edit</a>
+  <button type="button" title="Delete" @click="deleteRow('{{.ID}}')" x-show="perms['{{.Perm}}.manage']" class="text-error-500 hover:text-error-600">Delete</button>
+</div>
+{{end}}
+
+{{/* Row actions for list pages whose rows are drawn client-side (Alpine). `row`, `base`, `idKey`,
+     `can()` and `remove()` come from the crudList component in static/js/crud.js. */}}
+{{define "ui/row_actions"}}
+<div class="flex items-center gap-3">
+  <a :href="base + '/' + row[idKey] + '/get'" class="text-gray-500 hover:text-brand-500">View</a>
+  <a x-show="can('update')" :href="base + '/' + row[idKey] + '/edit'" class="text-gray-500 hover:text-brand-500">Edit</a>
+  <button x-show="can('delete')" type="button" @click="remove(row[idKey])" class="text-error-500 hover:text-error-600">Delete</button>
+</div>
+{{end}}

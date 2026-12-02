@@ -1,0 +1,24 @@
+{{- /* Dashboard layout partials — WRITE-ONCE: edit freely, yaml-gen never overwrites this file.
+   Every generated page is: <head> with {{template "dashboard/assets" .}}, then
+   {{template "dashboard/shell_open" .}} … content … {{template "dashboard/shell_close" .}} */ -}}
+{{define "dashboard/assets"}}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/src/output.css">
+<script defer src="/static/js/crud.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.3/dist/cdn.min.js"></script>
+{{end}}
+
+{{define "dashboard/shell_open"}}
+<div class="flex h-screen overflow-hidden">
+  {{template "dashboard/sidebar" .}}
+  <div class="relative flex flex-1 flex-col overflow-y-auto overflow-x-hidden">
+    {{template "dashboard/header" .}}
+    <main class="mx-auto w-full max-w-screen-2xl p-4 md:p-6">
+{{end}}
+
+{{define "dashboard/shell_close"}}
+    </main>
+  </div>
+</div>
+{{end}}

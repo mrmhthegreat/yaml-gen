@@ -1,0 +1,58 @@
+{{- /* Superadmin partial — sidebar.
+   Sub-template name: superadmin/partials/sidebar
+   (referenced by html/email/admin.html + html/rbac/admin.html via
+   {{template "superadmin/partials/sidebar" .}}).
+
+   Emitted ONCE under html/templates/superadmin/partials/sidebar.html as a
+   write-once file (user can hand-edit after first generation).
+
+   This is a STUB — it ships a minimal sidebar (logo + a few nav links) so
+   the email + RBAC admin pages render out-of-the-box. The user typically
+   hand-edits this file to match the dashboard's sidebar
+   (html/templates/dashboard/sidebar.html) — same logo, same model nav
+   links, same Chat/RBAC feature links — so all admin pages share a
+   consistent left rail.
+
+   Runtime context (the parent page passes `.`):
+     .dashBase   — the dashboard base path (e.g. /admin)
+     .trans.*    — i18n strings (the user can replace hardcoded labels)
+     .perms      — RBAC permissions map (gates which nav items show)
+*/ -}}
+{{ define "superadmin/partials/sidebar" }}
+<aside class="sidebar fixed left-0 top-0 z-9999 flex h-screen w-[290px] flex-col overflow-y-hidden border-r border-gray-200 bg-white px-5 dark:border-gray-800 dark:bg-black lg:static lg:translate-x-0">
+  <!-- TODO: hand-edit to mirror html/templates/dashboard/sidebar.html — same
+       logo, same model nav links (range $.Models), same Chat/RBAC feature
+       links. The dashboard sidebar already implements all of this; copy its
+       <nav> block here. -->
+  <div class="flex items-center gap-2 pt-8 pb-7">
+    <a href="{{.dashBase}}/">
+      <span class="logo">
+        <img class="dark:hidden" src="/static/image/desktop-logo.png" alt="Logo" />
+        <img class="hidden dark:block" src="/static/image/desktop-dark.png" alt="Logo" />
+      </span>
+    </a>
+  </div>
+  <div class="flex flex-col overflow-y-auto duration-300 ease-linear no-scrollbar">
+    <nav>
+      <div>
+        <h3 class="mb-4 text-xs uppercase leading-[20px] text-gray-400">
+          <span class="menu-group-title">Menu</span>
+        </h3>
+        <ul class="flex flex-col gap-4 mb-6">
+          <li>
+            <a href="{{.dashBase}}/" class="menu-item group">
+              <span class="menu-item-text">Dashboard</span>
+            </a>
+          </li>
+          <li>
+            <a href="{{.dashBase}}/emails/inbox" class="menu-item group">
+              <span class="menu-item-text">Inbox</span>
+            </a>
+          </li>
+          <!-- TODO: add model nav links + Chat + RBAC links here. -->
+        </ul>
+      </div>
+    </nav>
+  </div>
+</aside>
+{{ end }}

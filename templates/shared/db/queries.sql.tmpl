@@ -1,0 +1,117 @@
+{{- $m := .Model -}}
+{{- $T := .TableQ -}}
+-- name: Get{{ $m.Name }} :one
+SELECT {{ .SelectList }} FROM {{ $T }}
+WHERE id = sqlc.arg('id')::{{ .PKSQL }}{{ .LiveSQL }}{{ .OwnSQL }};
+
+-- name: Get{{ $m.Name }}ByIDs :many
+SELECT {{ .SelectList }} FROM {{ $T }}
+WHERE id = ANY(sqlc.arg('ids')::{{ .PKSQL }}[]){{ .LiveSQL }};
+
+-- name: List{{ $m.Name }} :many
+SELECT {{ .SelectList }} FROM {{ $T }}
+{{ .ListWhereSQL }}
+{{ .ListOrderSQL }};
+
+-- Default order ({{ .DefaultOrder }}): index-backed, no dynamic CASE sort. Call this when the request has no sort_by.
+-- name: List{{ $m.Name }}Latest :many
+SELECT {{ .SelectList }} FROM {{ $T }}
+{{ .ListWhereSQL }}
+{{ .ListOrderLatest }};
+
+{{ range .Projections -}}
+{{- $p := . -}}
+-- {{ $p.Suffix }}: {{ $p.Names }}
+{{- if eq $p.Kind "list" }}
+-- name: List{{ $m.Name }}{{ $p.Suffix }} :many
+SELECT {{ $p.Select }}
+FROM {{ $T }} t
+{{ if $p.WhereClause }}{{ $p.WhereClause }}{{ else }}{{ $.ListWhereSQL }}{{ end }}
+{{ $.ListOrderSQL }};
+
+-- name: List{{ $m.Name }}{{ $p.Suffix }}Latest :many
+SELECT {{ $p.Select }}
+FROM {{ $T }} t
+{{ if $p.WhereClause }}{{ $p.WhereClause }}{{ else }}{{ $.ListWhereSQL }}{{ end }}
+{{ $.ListOrderLatest }};
+{{- else }}
+-- name: Get{{ $m.Name }}{{ $p.Suffix }} :one
+SELECT {{ $p.Select }}
+FROM {{ $T }} t
+{{ if $p.WhereClause }}{{ $p.WhereClause }}{{ else }}WHERE id = sqlc.arg('id')::{{ $.PKSQL }}{{ $.LiveSQL }}{{ $.OwnSQL }}{{ end }};
+{{- end }}
+
+{{ end -}}
+
+{{ range .DTOQueries -}}
+{{- $q := . -}}
+{{- if eq $q.Kind "create" }}
+-- name: {{ $q.Name }} :one
+INSERT INTO {{ $T }} ({{ join $q.Cols ", " }})
+VALUES ({{ join $q.Vals ", " }})
+RETURNING {{ if $q.ReturningCSV }}{{ $q.ReturningCSV }}{{ else }}{{ $.SelectList }}{{ end }};
+{{- else }}
+-- name: {{ $q.Name }} :one
+UPDATE {{ $T }} SET
+{{- range $q.Sets }}
+	{{ .Col }} = {{ .Val }},
+{{- end }}
+{{- if $.AddUpdatedAt }}
+	updated_at = now()
+{{- else }}
+	id = id
+{{- end }}
+WHERE id = sqlc.arg('id')::{{ $.PKSQL }}{{ $.LiveSQL }}{{ $.OwnSQL }}
+RETURNING {{ if $q.ReturningCSV }}{{ $q.ReturningCSV }}{{ else }}{{ $.SelectList }}{{ end }};
+{{- end }}
+
+{{ end -}}
+{{- if not .HasCreateDTO }}
+-- name: Create{{ $m.Name }} :one
+INSERT INTO {{ $T }} ({{ range $i, $c := .InsertColumns }}{{ $c.ColumnQ }}{{ if lt $i (sub (len $.InsertColumns) 1) }}, {{ end }}{{ end }})
+VALUES ({{ range $i, $c := .InsertColumns }}sqlc.arg('{{ $c.Column }}'){{ if lt $i (sub (len $.InsertColumns) 1) }}, {{ end }}{{ end }})
+RETURNING {{ .SelectList }};
+{{- end }}
+{{- if not .HasUpdateDTO }}
+-- name: Update{{ $m.Name }} :one
+UPDATE {{ $T }} SET
+{{- range $i, $c := .UpdateColumns }}
+	{{ $c.ColumnQ }} = sqlc.arg('{{ $c.Column }}'){{ if lt $i (sub (len $.UpdateColumns) 1) }},{{ end }}
+{{- end }}
+{{- if .AddUpdatedAt }}
+	, updated_at = now()
+{{- else }}
+	, id = id
+{{- end }}
+WHERE id = sqlc.arg('id')::{{ .PKSQL }}{{ .LiveSQL }}{{ .OwnSQL }}
+RETURNING {{ .SelectList }};
+{{- end }}
+{{- if .SoftDeleteEnabled }}
+-- name: Delete{{ $m.Name }} :execrows
+UPDATE {{ $T }} SET deleted_at = now()
+WHERE id = sqlc.arg('id')::{{ .PKSQL }} AND deleted_at IS NULL{{ .OwnSQL }};
+
+-- name: DeleteMultiple{{ $m.Name }} :execrows
+UPDATE {{ $T }} SET deleted_at = now()
+WHERE id = ANY(sqlc.arg('ids')::{{ .PKSQL }}[]) AND deleted_at IS NULL{{ .OwnSQL }};
+
+-- name: Restore{{ $m.Name }} :execrows
+UPDATE {{ $T }} SET deleted_at = NULL
+WHERE id = sqlc.arg('id')::{{ .PKSQL }} AND deleted_at IS NOT NULL{{ .OwnSQL }};
+{{- else }}
+-- name: Delete{{ $m.Name }} :execrows
+DELETE FROM {{ $T }} WHERE id = sqlc.arg('id')::{{ .PKSQL }}{{ .OwnSQL }};
+
+-- name: DeleteMultiple{{ $m.Name }} :execrows
+DELETE FROM {{ $T }} WHERE id = ANY(sqlc.arg('ids')::{{ .PKSQL }}[]){{ .OwnSQL }};
+{{- end }}
+
+-- name: HardDelete{{ $m.Name }} :execrows
+DELETE FROM {{ $T }} WHERE id = sqlc.arg('id')::{{ .PKSQL }}{{ .OwnSQL }};
+
+-- name: HardDeleteMultiple{{ $m.Name }} :execrows
+DELETE FROM {{ $T }} WHERE id = ANY(sqlc.arg('ids')::{{ .PKSQL }}[]){{ .OwnSQL }};
+
+-- name: Count{{ $m.Name }} :one
+SELECT count(*) FROM {{ $T }}
+{{ .ListWhereSQL }};

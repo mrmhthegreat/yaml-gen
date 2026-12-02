@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .App.Name }}
+  namespace: {{ .App.Namespace }}
+spec:
+  type: {{ .K8s.ServiceType }}
+  selector:
+    app: {{ .App.Name }}
+  ports:
+    - port: {{ if .K8s.ServicePort }}{{ .K8s.ServicePort }}{{ else }}80{{ end }}
+      targetPort: {{ .App.Port }}
+      protocol: TCP
