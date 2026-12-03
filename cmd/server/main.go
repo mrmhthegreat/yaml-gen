@@ -98,6 +98,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", indexHandler)
 	mux.HandleFunc("/docs", docsHandler)
+	mux.HandleFunc("/legacy", legacyHandler)
 	mux.HandleFunc("/mockup", mockupHandler)
 	mux.HandleFunc("/api/example", withAuth(apiKey, exampleHandler))
 	mux.HandleFunc("/api/modules", withAuth(apiKey, modulesHandler))
@@ -153,6 +154,11 @@ func indexHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	serveHTML(w, r, "web/index.html", "upload/fiber_config_gui.html")
+}
+
+// legacyHandler serves the previous single-page UI for anyone who prefers it.
+func legacyHandler(w http.ResponseWriter, r *http.Request) {
+	serveHTML(w, r, "web/legacy.html", "")
 }
 
 func docsHandler(w http.ResponseWriter, r *http.Request) {

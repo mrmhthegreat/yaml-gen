@@ -54,3 +54,9 @@ go run ./cmd/docs --serve        # http://localhost:8000
 Contributions are MIT-licensed and governed by the
 [Code of Conduct](https://github.com/mrmhthegreat/yaml-gen/blob/main/CODE_OF_CONDUCT.md). Report vulnerabilities
 privately as described in the [Security policy](https://github.com/mrmhthegreat/yaml-gen/blob/main/SECURITY.md).
+
+## Keeping the docs in sync
+- The configuration reference (`web/docs.html`) is **generated** from `m.yaml`. After you add or change an option
+  (and its `# [OPTIONAL]` / `# Codebase Default:` comments), run `make reference` and commit the result.
+- `go test ./pkg/docgen` fails if the reference is stale, if a module has no description, or if a CLI flag is not
+  listed in `docs/content/cli.md`.

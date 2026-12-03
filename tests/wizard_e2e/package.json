@@ -1,0 +1,6 @@
+{
+  "name": "wizard-e2e",
+  "private": true,
+  "scripts": {"test": "node e2e.test.js"},
+  "devDependencies": {"jsdom": "24.1.3", "js-yaml": "4.1.0"}
+}
