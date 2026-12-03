@@ -91,3 +91,30 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm test
+
+  # Drives the Studio wizard (web/index.html) against the real server and generator.
+  wizard-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with: {go-version-file: go.mod}
+      - uses: actions/setup-node@v5
+        with: {node-version: "22"}
+      - uses: sqlc-dev/setup-sqlc@v4
+        with: {sqlc-version: "1.30.0"}
+      - name: Build and start the server
+        run: |
+          go build -o /tmp/yg ./cmd/generator
+          go build -o /tmp/ys ./cmd/server
+          /tmp/ys --port 8099 --generator-bin /tmp/yg > /tmp/server.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8099/api/modules >/dev/null && break; sleep 1; done
+      - name: Wizard test
+        working-directory: tests/wizard_e2e
+        env: {BASE: "http://localhost:8099"}
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+      - name: Server log
+        if: failure()
+        run: cat /tmp/server.log
