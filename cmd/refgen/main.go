@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/mrmhthegreat/yaml-gen/pkg/config"
 	"github.com/mrmhthegreat/yaml-gen/pkg/docgen"
 )
 
@@ -29,7 +30,7 @@ func run(in, out string, check bool) error {
 	if err != nil {
 		return err
 	}
-	secs, err := docgen.Parse(src)
+	secs, err := docgen.Load(src, config.SectionTypes())
 	if err != nil {
 		return err
 	}
