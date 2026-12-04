@@ -48,6 +48,12 @@ pre{background:#0b1020;color:#e2e8f0;padding:14px;border-radius:10px;overflow:au
 .files{max-height:46vh;overflow:auto;font:13px ui-monospace,Menlo,monospace}.files div{padding:3px 8px;cursor:pointer;border-radius:6px}.files div:hover,.files div.on{background:color-mix(in srgb,var(--ac) 14%,transparent)}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.mt{margin-top:16px}.err{color:var(--er);font-size:12.5px}
 .spin{width:18px;height:18px;border:3px solid var(--ln);border-top-color:var(--ac);border-radius:50%;animation:r .8s linear infinite}@keyframes r{to{transform:rotate(360deg)}}
+.dr{position:fixed;inset:0;z-index:50;display:flex;justify-content:flex-end;background:rgba(15,23,42,.5)}
+.dp{width:min(640px,100%);height:100%;background:var(--pn);display:flex;flex-direction:column;box-shadow:var(--sh)}
+.dh{padding:18px 22px 12px;border-bottom:1px solid var(--ln)}.db{flex:1;overflow:auto;padding:8px 22px 20px}.df{padding:12px 22px;border-top:1px solid var(--ln);display:flex;justify-content:space-between;align-items:center;gap:8px}
+.rw{padding:11px 0;border-bottom:1px solid var(--ln)}.rh{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}.rw small{display:block;color:var(--mut);font-size:12.5px;margin-top:4px}
+details.g{border:1px solid var(--ln);border-radius:12px;margin:10px 0;padding:0 14px}details.g>summary{cursor:pointer;padding:10px 0;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:13px}.req{background:#fee2e2!important;color:#b91c1c!important}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(max-width:900px){.app{grid-template-columns:1fr;padding:12px}#rail{position:static;flex-direction:row;overflow:auto}.st small,.st b{display:none}.st.on b{display:block}.two{grid-template-columns:1fr}.card{padding:16px}}
 </style></head><body>
@@ -67,6 +73,7 @@ const MODEL_TPL={"Blank":["ID"],"Blog post":["ID","Title:string","Slug:string:u"
 let cfg=null,mods={},step="start",stepsSeen=new Set(["start"]),issues={errors:[],warnings:[]},cur=0,cat="All",q="",session=null,sel="",busy=false,vt=null,st=null,known=false;
 const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const api=(u,o={})=>{o.headers=Object.assign({},o.headers);const k=localStorage.getItem("apiKey");if(k)o.headers["X-API-Key"]=k;return fetch(u,o)};
+let secs={},sch={};const jsonTouched=new WeakSet();
 const dump=()=>jsyaml.dump(cfg,{lineWidth:-1,noRefs:true}),idx=()=>STEPS.findIndex(s=>s[0]===step);
 function h(tag,a,...kids){const e=document.createElement(tag);for(const k in a||{}){const v=a[k];if(k==="class")e.className=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(v===true)e.setAttribute(k,"");else if(v!==false&&v!=null)e.setAttribute(k,v)}for(const c of kids.flat(Infinity))if(c!=null)e.append(c.nodeType?c:document.createTextNode(c));return e}
 const snake=s=>s.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
@@ -84,6 +91,48 @@ function render(){rail();const m=$("#main");m.replaceChildren();if(!cfg&&step!==
 function frame(m,title,sub,body,opts={}){const i=idx(),last=i===STEPS.length-1;
   const next=h("button",{class:"btn p",disabled:opts.noNext||last,onclick:()=>go(STEPS[i+1][0])},i===STEPS.length-2?"Continue to generate →":"Continue →");
   m.append(h("div",{class:"card"},h("h1",{},title),h("p",{class:"sub"},sub),body),i>0?h("div",{class:"bar"},h("button",{class:"btn",onclick:()=>go(STEPS[i-1][0])},"← Back"),h("span",{class:"sub",style:"margin:0"},opts.hint||""),last?h("span"):next):null)}
+
+async function loadSchema(){try{const r=await api("/api/schema");if(!r.ok)return;(await r.json()).sections.forEach(x=>{secs[x.name]=x;x.options.forEach(o=>sch[o.path]=o)})}catch(e){}}
+const base=p=>p.slice(p.lastIndexOf(".")+1),parent=p=>p.slice(0,p.lastIndexOf("."));
+const lab=k=>{const e=k.endsWith("_env"),t=k.replace(/_env$/,"").replace(/_/g," ");return t.charAt(0).toUpperCase()+t.slice(1)+(e?" (env var)":"")};
+const blank=v=>Array.isArray(v)?[]:v&&typeof v==="object"?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,blank(x)])):typeof v==="boolean"?false:typeof v==="number"?0:"";
+const defaultFor=o=>o.type==="bool"?o.default==="true":(o.type==="integer"||o.type==="number")?(o.default!==""&&!isNaN(o.default)?Number(o.default):0):({list:[],"list of objects":[],object:{},map:{}})[o.type]??"";
+const helpOf=o=>o&&(o.desc||o.choices)?h("small",{},o.desc||"",o.choices?h("span",{class:"tag"},"Choices: "+o.choices):null):null;
+const search=(k,o)=>(k+" "+(o&&o.desc||"")).toLowerCase();
+function editor(obj,path,skip=[]){const box=h("div",{class:"ed"});
+  const draw=()=>{const rows=Object.keys(obj).filter(k=>!skip.includes(k)).map(k=>editRow(obj,k,path+"."+k,draw));
+    const missing=Object.values(sch).filter(o=>parent(o.path)===path&&!(base(o.path) in obj)&&!skip.includes(base(o.path)));
+    if(missing.length){const sel=h("select",{"aria-label":"Add option",onchange:e=>{const o=sch[e.target.value];if(!o)return;obj[base(o.path)]=defaultFor(o);changed();draw()}},h("option",{value:""},`+ Add an option (${missing.length} more)…`),...missing.map(o=>h("option",{value:o.path},base(o.path)+(o.required?" *":"")+(o.desc?" — "+o.desc.slice(0,50):""))));rows.push(h("div",{class:"rw","data-s":""},sel))}
+    if(!rows.length)rows.push(h("p",{class:"sub","data-s":""},"Nothing to configure here."));box.replaceChildren(...rows)};draw();return box}
+function editRow(obj,k,path,redraw){const o=sch[path],v=obj[k],ds=search(k,o);
+  const del=o&&o.required?null:h("button",{class:"ib","aria-label":"Remove "+k,title:"Remove this option",onclick:e=>{e.preventDefault();delete obj[k];changed();redraw()}},"✕");
+  const head=()=>h("div",{class:"rh"},h("label",{class:"f",style:"margin:0;color:var(--fg);font-weight:600"},lab(k),o&&o.required?h("span",{class:"tag req"},"required"):null),del);
+  const mk=inp=>h("div",{class:"rw","data-s":ds},head(),inp,helpOf(o));
+  if(Array.isArray(v)&&(v.some(x=>x&&typeof x==="object")||(o&&o.type==="list of objects")))return h("div",{class:"rw","data-s":ds},head(),repeater(v,path),helpOf(o));
+  if(Array.isArray(v)){const i=h("input",{type:"text",value:v.join(", "),placeholder:"comma, separated"});i.addEventListener("input",()=>{obj[k]=i.value.split(",").map(x=>x.trim()).filter(Boolean);changed()});return mk(i)}
+  if(v&&typeof v==="object")return h("details",{class:"g","data-s":ds,open:true},h("summary",{},lab(k),del),helpOf(o),editor(v,path));
+  if(typeof v==="boolean"){const c=h("input",{type:"checkbox",checked:v,"aria-label":k});c.addEventListener("change",()=>{obj[k]=c.checked;changed()});return mk(h("label",{class:"sw"},c,h("span")))}
+  if(o&&o.choices){const opts=o.choices.split(/\s*[,|]\s*/).filter(Boolean),all=[...new Set(["",...opts,...(v!=null&&v!==""?[String(v)]:[])])];
+    const sl=h("select",{},...all.map(x=>h("option",{value:x,selected:String(v??"")===x},x||"—")));sl.addEventListener("change",()=>{obj[k]=sl.value;changed()});return mk(sl)}
+  const num=typeof v==="number"||(o&&(o.type==="integer"||o.type==="number")&&(v===""||v==null));
+  const i=h("input",{type:num?"number":"text",value:v??"",placeholder:o&&o.default?"default: "+o.default:"",class:k.endsWith("_env")?"mono":""});
+  i.addEventListener("input",()=>{obj[k]=num?(i.value===""?0:Number(i.value)):i.value;changed()});return mk(i)}
+function repeater(arr,path){const box=h("div"),draw=()=>{
+  box.replaceChildren(...arr.map((it,i)=>{const isO=it&&typeof it==="object",t=isO?(it.name||it.code||it.path||it.key||Object.values(it).find(x=>typeof x==="string"&&x)||"item "+(i+1)):String(it);
+    const rm=h("button",{class:"ib","aria-label":"Remove item",onclick:e=>{e.preventDefault();arr.splice(i,1);changed();draw()}},"✕");
+    return h("details",{class:"g","data-s":String(t).toLowerCase(),open:arr.length<4},h("summary",{},String(t),rm),isO?editor(it,path+"[]"):(()=>{const x=h("input",{type:"text",value:it});x.addEventListener("input",()=>{arr[i]=x.value;changed()});return x})())}),
+    h("button",{class:"btn","data-s":"",style:"margin-top:8px",onclick:()=>{const tpl=arr.find(x=>x&&typeof x==="object");arr.push(tpl?blank(tpl):{});changed();draw()}},"+ Add item"))};draw();return box}
+function drawer(title,sub,build){const prev=document.activeElement;
+  const close=()=>{ov.remove();document.removeEventListener("keydown",esc);prev&&prev.focus&&prev.focus();render()},esc=e=>{if(e.key==="Escape")close()};
+  const q=h("input",{type:"search",placeholder:"Search settings…","aria-label":"Search settings"}),body=h("div",{class:"db"},build());
+  q.addEventListener("input",()=>{const v=q.value.toLowerCase().trim();body.querySelectorAll(".rw").forEach(r=>r.style.display=!v||(r.dataset.s||"").includes(v)?"":"none");
+    [...body.querySelectorAll("details.g")].reverse().forEach(d=>{const self=(d.dataset.s||"").includes(v);if(v&&self)d.querySelectorAll(".rw").forEach(r=>r.style.display="");
+      const any=!v||self||[...d.querySelectorAll(".rw")].some(r=>r.style.display!=="none");d.style.display=any?"":"none";if(v&&any)d.open=true})});
+  const ov=h("div",{class:"dr",onclick:e=>{if(e.target===ov)close()}},h("div",{class:"dp",role:"dialog","aria-modal":"true","aria-label":title},
+    h("div",{class:"dh"},h("div",{class:"row",style:"justify-content:space-between;flex-wrap:nowrap"},h("h1",{style:"font-size:20px;margin:0"},title),h("button",{class:"ib","aria-label":"Close",onclick:close},"✕")),h("p",{class:"sub",style:"margin:4px 0 10px"},sub||""),q),
+    body,h("div",{class:"df"},h("span",{class:"sub",style:"margin:0"},"Changes apply immediately."),h("button",{class:"btn p",onclick:close},"Done"))));
+  document.body.append(ov);document.addEventListener("keydown",esc);q.focus()}
+const openSettings=k=>drawer((secs[k]&&secs[k].title)||lab(k),secs[k]&&secs[k].subtitle,()=>Array.isArray(cfg[k])?repeater(cfg[k],k):editor(cfg[k],k,["enabled"]));
 function pStart(m){const draft=localStorage.getItem("yamlgen.draft");const msg=h("p",{class:"err"});
   const use=async()=>{try{const r=await api("/api/example");if(r.status===401){msg.textContent="API key needed — click 🔑 in the top bar.";return}if(!r.ok)throw new Error("no example m.yaml found next to the server");load(await r.text());go("project")}catch(e){msg.textContent=e.message}};
   const imp=async t=>{try{load(t);go("project")}catch(e){msg.textContent="Could not read that YAML: "+e.message}};
@@ -99,7 +148,7 @@ function pStart(m){const draft=localStorage.getItem("yamlgen.draft");const msg=h
 function pProject(m){const p=cfg.project;const fw=h("div",{class:"grid"},...FRAMEWORKS.map(f=>h("button",{class:"opt"+(p.framework===f[0]?" on":""),"aria-pressed":String(p.framework===f[0]),onclick:()=>{p.framework=f[0];changed();render()}},h("h3",{},f[1],f[3]?h("span",{class:"tag"},f[3]):null),h("p",{},f[2]))));
   const fld=(l,k,ph,hint)=>{const i=h("input",{type:"text",value:p[k]??"",placeholder:ph||""});const e=h("div",{class:"err"});i.addEventListener("input",()=>{p[k]=i.value;e.textContent=hint&&i.value&&!hint[0].test(i.value)?hint[1]:"";changed()});return h("div",{},h("label",{class:"f"},l),i,e)};
   frame(m,"Project","These names end up in your go.mod and folder layout.",h("div",{},h("label",{class:"f"},"Framework"),fw,
-    h("div",{class:"grid mt"},fld("Go module path","module","github.com/you/app",[/^[\w.-]+(\/[\w.-]+)+$/,"Use a path like github.com/you/app"]),fld("Output folder","dir","generated"),fld("User model name","user_model_name","User"),fld("User repository name","repository_name","UserRepository"))),{hint:p.module?"":"Tip: set your Go module path"})}
+    h("div",{class:"grid mt"},fld("Go module path","module","github.com/you/app",[/^[\w.-]+(\/[\w.-]+)+$/,"Use a path like github.com/you/app"]),fld("Output folder","dir","generated"),fld("User model name","user_model_name","User"),fld("User repository name","repository_name","UserRepository")),h("button",{class:"btn mt",onclick:()=>drawer("Project options","Everything else under project:",()=>editor(cfg.project,"project",["module","dir","framework","user_model_name","repository_name"]))},"More project options…")),{hint:p.module?"":"Tip: set your Go module path"})}
 function featureKeys(){return Object.keys(cfg).filter(k=>cfg[k]&&typeof cfg[k]==="object"&&!Array.isArray(cfg[k])&&"enabled" in cfg[k])}
 function pFeatures(m){const keys=featureKeys(),catOf=k=>Object.keys(CATS).find(c=>CATS[c].includes(k))||"Other";
   const on=keys.filter(k=>cfg[k].enabled).length;
@@ -111,9 +160,13 @@ function pFeatures(m){const keys=featureKeys(),catOf=k=>Object.keys(CATS).find(c
     const needs=(mods[k]?.prerequisites||[]).filter(p=>cfg[p]&&"enabled" in cfg[p]&&!cfg[p].enabled);const cb=h("input",{type:"checkbox",checked:!!cfg[k].enabled,"aria-label":k});
     cb.addEventListener("change",()=>{cfg[k].enabled=cb.checked;changed();render()});
     return h("div",{class:"opt fe",style:"cursor:default"},h("label",{class:"sw"},cb,h("span")),h("div",{},h("h3",{},k.replace(/_/g," ")),h("p",{},mods[k]?.description||""),
-      cfg[k].enabled&&needs.length?h("div",{class:"need"},"Needs ",needs.map(p=>[h("a",{onclick:()=>{cfg[p].enabled=true;changed();render()}},p+" (enable)")," "])):null))});
+      cfg[k].enabled&&needs.length?h("div",{class:"need"},"Needs ",needs.map(p=>[h("a",{onclick:()=>{cfg[p].enabled=true;changed();render()}},p+" (enable)")," "])):null,
+      cfg[k].enabled?h("button",{class:"btn",style:"margin-top:8px",onclick:()=>openSettings(k)},"Settings…"):null))});
   const grid=h("div",{class:"grid"},...cards());
-  frame(m,"Features",`${on} of ${keys.length} enabled. Missing requirements are flagged with a one-click fix.`,h("div",{},presets,pills,h("div",{class:"mt"},search),h("div",{class:"mt"},grid)))}
+  frame(m,"Features",`${on} of ${keys.length} enabled. Missing requirements are flagged with a one-click fix.`,h("div",{},presets,pills,h("div",{class:"mt"},search),h("div",{class:"mt"},grid),coreBlock()))}
+function coreBlock(){const core=Object.keys(cfg).filter(k=>!["project","models"].includes(k)&&cfg[k]&&typeof cfg[k]==="object"&&(Array.isArray(cfg[k])||!("enabled" in cfg[k])));
+  if(!core.length)return null;return h("div",{class:"mt"},h("h3",{class:"mt"},"Core settings"),h("p",{class:"sub",style:"margin:0 0 10px"},"Always-on sections: server, database, middleware and shared types."),
+    h("div",{class:"grid"},...core.map(k=>h("div",{class:"opt",style:"cursor:default"},h("h3",{},(secs[k]&&secs[k].title)||lab(k)),h("p",{},(secs[k]&&secs[k].subtitle)||""),h("button",{class:"btn",style:"margin-top:8px",onclick:()=>openSettings(k)},"Open settings…")))))}
 function pModels(m){const ms=cfg.models;if(cur>=ms.length)cur=Math.max(0,ms.length-1);
   const addMenu=h("select",{"aria-label":"Add model from template",onchange:e=>{const t=e.target.value;if(!t)return;const name=t==="Blank"?"Model"+(ms.length+1):t.replace(/\s+/g,"");
     ms.push({name,table_name:snake(name)+"s",timestamps:true,pagination:true,fields:MODEL_TPL[t].map((s,i)=>{const[n,ty,fl]=s.split(":");return n==="ID"?{name:"ID",type:"int64",primary:true,auto_increment:true,json:"id"}:Object.assign({name:n,type:ty,json:snake(n),not_null:true},fl==="u"?{unique:true}:{})})});
@@ -124,11 +177,11 @@ function pModels(m){const ms=cfg.models;if(cur>=ms.length)cur=Math.max(0,ms.leng
     const tg=(label,get,set)=>{const c=h("input",{type:"checkbox",checked:get()});c.addEventListener("change",()=>{set(c.checked);changed();render()});return h("label",{class:"fe",style:"align-items:center;gap:8px"},h("span",{class:"sw"},c,h("span")),label)};
     const names=x.fields.map(f=>(f.name||"").toLowerCase());
     const rows=x.fields.map((f,i)=>{const ck=k=>{const c=h("input",{type:"checkbox",checked:!!f[k],"aria-label":k});c.addEventListener("change",()=>{c.checked?f[k]=true:delete f[k];changed()});return h("td",{},c)};
-      const tx=(k,w,dl)=>{const t=h("input",{type:"text",value:f[k]??"",style:`width:${w}px`,list:dl||null});t.addEventListener("input",()=>{f[k]=t.value;if(k==="name"&&!f._j)f.json=snake(t.value);changed()});return h("td",{},t)};
+      const tx=(k,w,dl)=>{const t=h("input",{type:"text",value:f[k]??"",style:`width:${w}px`,list:dl||null});t.addEventListener("input",()=>{f[k]=t.value;if(k==="json")jsonTouched.add(f);if(k==="name"&&!jsonTouched.has(f))f.json=snake(t.value);changed()});return h("td",{},t)};
       const dup=f.name&&names.filter(n=>n===f.name.toLowerCase()).length>1;
-      return h("tr",{},tx("name",120),tx("type",100,"types"),tx("json",90),ck("primary"),ck("unique"),ck("not_null"),ck("index"),h("td",{},dup?h("span",{class:"err",title:"Duplicate name"},"dup "):null,h("button",{class:"ib","aria-label":"Remove field",onclick:()=>{x.fields.splice(i,1);changed();render()}},"✕")))});
+      return h("tr",{},tx("name",120),tx("type",100,"types"),tx("json",90),ck("primary"),ck("unique"),ck("not_null"),ck("index"),h("td",{},dup?h("span",{class:"err",title:"Duplicate name"},"dup "):null,h("button",{class:"ib","aria-label":"Field options",title:"More options for this field",onclick:()=>drawer("Field "+(f.name||""),"Validation, defaults, relations and more.",()=>editor(f,"models[].fields[]",["name","type","json","primary","unique","not_null","index"]))},"⋯"),h("button",{class:"ib","aria-label":"Remove field",onclick:()=>{x.fields.splice(i,1);changed();render()}},"✕")))});
     detail=h("div",{class:"card"},h("div",{class:"row"},h("div",{style:"flex:1;min-width:160px"},h("label",{class:"f"},"Model name"),nm,ne),h("div",{style:"flex:1;min-width:160px"},h("label",{class:"f"},"Table"),(()=>{const t=h("input",{type:"text",value:x.table_name||""});t.addEventListener("input",()=>{x.table_name=t.value;changed()});return t})()),
-      h("button",{class:"btn",onclick:()=>{if(confirm("Delete model "+x.name+"?")){ms.splice(cur,1);changed();render()}}},"Delete")),
+      h("button",{class:"btn",onclick:()=>drawer("Model "+(x.name||""),"Behaviour, search, endpoints, dashboard and more.",()=>editor(x,"models[]",["name","table_name","fields"]))},"Model options…"),h("button",{class:"btn",onclick:()=>{if(confirm("Delete model "+x.name+"?")){ms.splice(cur,1);changed();render()}}},"Delete")),
       h("div",{class:"row mt"},tg("Admin dashboard pages",()=>!!(x.web_dashboard&&x.web_dashboard.enabled),v=>{x.web_dashboard=x.web_dashboard||{};x.web_dashboard.enabled=v}),tg("Timestamps",()=>!!x.timestamps,v=>x.timestamps=v)),
       h("div",{class:"mt",style:"overflow:auto"},h("table",{},h("tr",{},...["Field","Type","JSON","PK","Unique","Required","Index",""].map(t=>h("th",{},t))),...rows)),h("datalist",{id:"types"},...TYPES.map(t=>h("option",{value:t}))),
       h("button",{class:"btn mt",onclick:()=>{x.fields.push({name:"NewField",type:"string",json:"new_field"});changed();render()}},"+ Add field"))}
@@ -159,6 +212,6 @@ function result(out){const files=session.files||[];sel="";const prev=h("pre",{},
     h("details",{class:"mt"},h("summary",{},"Generator log"),h("pre",{},(session.logs||[]).join("\n"))))}
 $("#key").addEventListener("click",()=>{const k=prompt("API key (leave empty for open servers):",localStorage.getItem("apiKey")||"");if(k!==null){localStorage.setItem("apiKey",k);boot()}});
 $("#theme").addEventListener("click",()=>{const r=document.documentElement,d=r.dataset.t==="dark"||(!r.dataset.t&&matchMedia("(prefers-color-scheme:dark)").matches);r.dataset.t=d?"light":"dark"});
-async function boot(){render();try{const b=await api("/api/modules");if(b.status===401){setStatus("er","API key needed (🔑)");return}(await b.json()).modules.forEach(x=>mods[x.name]=x);setStatus("","ready")}catch(e){setStatus("er","server unreachable")}}
+async function boot(){render();try{const b=await api("/api/modules");if(b.status===401){setStatus("er","API key needed (🔑)");return}(await b.json()).modules.forEach(x=>mods[x.name]=x);await loadSchema();setStatus("","ready")}catch(e){setStatus("er","server unreachable")}}
 boot();
 </script></body></html>

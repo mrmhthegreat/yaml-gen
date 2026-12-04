@@ -23,11 +23,27 @@ flags a step with ! when it contains a problem.
 | Step | What you do |
 |---|---|
 | **1. Start** | Start from the bundled example, import your own `m.yaml` (choose a file, drop it, or paste), or resume your saved draft. |
-| **2. Project** | Pick Fiber v3, Gin or Chi, and set the Go module path, output folder and user model. |
-| **3. Features** | Switch capabilities on or off. Use a preset (*API only*, *SaaS starter*, *Realtime app*, *Everything*), filter by category or search. A feature whose requirement is off shows **Needs authentication (enable)** — one click fixes it. |
-| **4. Models** | Add a model blank or from a template (Blog post, Product, Customer), edit fields (type, JSON name, primary, unique, required, index) and turn **Admin dashboard pages** on per model. |
+| **2. Project** | Pick Fiber v3, Gin or Chi, and set the Go module path, output folder and user model. **More project options…** opens every other `project` setting. |
+| **3. Features** | Switch capabilities on or off. Use a preset (*API only*, *SaaS starter*, *Realtime app*, *Everything*), filter by category or search. A feature whose requirement is off shows **Needs authentication (enable)** — one click fixes it. Every enabled feature has a **Settings…** button, and **Core settings** covers the always-on sections (server, database, middleware, enums, structs…). |
+| **4. Models** | Add a model blank or from a template (Blog post, Product, Customer), edit fields (type, JSON name, primary, unique, required, index) and turn **Admin dashboard pages** on per model. **Model options…** and each field's **⋯** button open every other model and field setting. |
 | **5. Review** | See what you chose, read validation problems (each one has a **Fix in …** button that jumps to the right step), preview or download the `m.yaml`. |
 | **6. Generate** | One click builds the project. Browse and preview the files, download a `.zip`, and copy the commands to run it. |
+
+### Settings: every option, not just switches
+
+**Settings…**, **Model options…** and the field **⋯** buttons open a drawer with the real options of that part of
+your configuration:
+
+- the right input for each option: switch, dropdown for fixed choices, number, text, comma-separated list, and a
+  repeater for lists of objects (add and remove items);
+- a **required** badge, the default value, and a one-line description under each option;
+- nested groups you can collapse, and a **search box** that filters options by name or description;
+- **+ Add an option…** at the end of each group lists the options your file doesn't set yet, so nothing is hidden
+  just because the example omitted it, and ✕ removes an optional one;
+- changes apply immediately, validation updates live, and **Esc** closes the drawer.
+
+The options and their descriptions come from the server's `/api/schema` (built from the same sources as the
+[configuration reference](../reference/)), so they always match what the generator accepts.
 
 Good to know:
 
