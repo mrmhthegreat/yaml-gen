@@ -71,3 +71,46 @@ func TestCLIFlagsAreDocumented(t *testing.T) {
 		}
 	}
 }
+
+// The sidebar, the overlay and the content area must be siblings inside the page wrapper; if the
+// content ends up outside it, the browser drops it below the sidebar instead of beside it.
+func TestReferenceLayoutNesting(t *testing.T) {
+	page := read(t, "../../web/docs.html")
+	body := page[strings.Index(page, "<body"):]
+	tag := regexp.MustCompile(`(?s)<(/?)div\b[^>]*>`)
+	depth, minDepth := 0, 0
+	at := map[string]int{}
+	var blockDepths []int
+	for _, m := range tag.FindAllStringSubmatch(body, -1) {
+		if m[1] == "/" {
+			depth--
+			if depth < minDepth {
+				minDepth = depth
+			}
+			continue
+		}
+		for _, id := range []string{"sidebar", "scrim", "content"} {
+			if strings.Contains(m[0], `id="`+id+`"`) {
+				at[id] = depth
+			}
+		}
+		if strings.Contains(m[0], `class="module-docs"`) {
+			blockDepths = append(blockDepths, depth)
+		}
+		depth++
+	}
+	if len(at) != 3 {
+		t.Fatalf("expected #sidebar, #scrim and #content in the page, found %v", at)
+	}
+	if at["sidebar"] != at["scrim"] || at["scrim"] != at["content"] {
+		t.Fatalf("sidebar/scrim/content are not siblings (depths %v) — the content would render below the sidebar", at)
+	}
+	for _, d := range blockDepths {
+		if d != at["content"]+1 {
+			t.Fatalf("a module block is not a direct child of #content (depth %d, content at %d)", d, at["content"])
+		}
+	}
+	if depth != 0 || minDepth < 0 {
+		t.Fatalf("unbalanced <div> nesting (final depth %d, min %d)", depth, minDepth)
+	}
+}
