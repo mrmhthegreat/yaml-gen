@@ -12,6 +12,8 @@ package config
 import (
 	"fmt"
 	"os"
+	"reflect"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -506,4 +508,20 @@ func ModuleNames() []string {
 		"imap", "storage", "chat", "fcm", "notifications", "websocket",
 		"queue", "webhooks", "sse", "seo", "cron", "ci", "security", "deployment", "observability", "payment",
 	}
+}
+
+// SectionTypes maps every top-level section of m.yaml to the Go type that holds it.
+// The documentation generator walks these types, so the published reference always lists
+// exactly the options the loader accepts.
+func SectionTypes() map[string]reflect.Type {
+	out := map[string]reflect.Type{}
+	t := reflect.TypeOf(rawConfig{})
+	for i := 0; i < t.NumField(); i++ {
+		name := strings.Split(t.Field(i).Tag.Get("yaml"), ",")[0]
+		if name == "" || name == "-" {
+			continue
+		}
+		out[name] = t.Field(i).Type
+	}
+	return out
 }

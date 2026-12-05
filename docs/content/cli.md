@@ -38,4 +38,4 @@ yaml-gen --format-only --output generated
 | `--generator-bin` | `yaml-gen` | Generator binary to invoke |
 | `--verbose` | false | Log requests and spawned commands |
 
-API: `GET /api/example` (bundled `m.yaml`), `GET /api/modules`, `POST /api/validate`, `POST /api/generate`, `GET /api/session/…`.
+API: `GET /api/example` (bundled `m.yaml`), `GET /api/schema` (every option: type, default, choices, description), `GET /api/modules`, `POST /api/validate`, `POST /api/generate`, `GET /api/session/…`.

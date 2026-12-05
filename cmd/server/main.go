@@ -47,6 +47,7 @@ import (
 
 	yamlgen "github.com/mrmhthegreat/yaml-gen" // embedded web assets
 	"github.com/mrmhthegreat/yaml-gen/pkg/config"
+	"github.com/mrmhthegreat/yaml-gen/pkg/docgen"
 	"github.com/mrmhthegreat/yaml-gen/pkg/errors"
 )
 
@@ -101,6 +102,7 @@ func main() {
 	mux.HandleFunc("/legacy", legacyHandler)
 	mux.HandleFunc("/mockup", mockupHandler)
 	mux.HandleFunc("/api/example", withAuth(apiKey, exampleHandler))
+	mux.HandleFunc("/api/schema", withAuth(apiKey, schemaHandler))
 	mux.HandleFunc("/api/modules", withAuth(apiKey, modulesHandler))
 	mux.HandleFunc("/api/validate", withAuth(apiKey, validateHandler))
 	mux.HandleFunc("/api/generate", withAuth(apiKey, generateHandler))
@@ -217,6 +219,28 @@ func exampleHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	http.ServeFile(w, r, abs)
+}
+
+// schemaHandler serves every option of every module (type, default, choices, description,
+// required) so the GUI can render real settings editors, not just on/off switches.
+func schemaHandler(w http.ResponseWriter, r *http.Request) {
+	abs := resolveAsset("m.yaml")
+	if abs == "" {
+		writeJSONError(w, http.StatusNotFound, "m.yaml not found next to the server")
+		return
+	}
+	src, err := os.ReadFile(abs)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	secs, err := docgen.Load(src, config.SectionTypes())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"sections": docgen.Schema(secs)})
 }
 
 func resolveAsset(rel string) string {

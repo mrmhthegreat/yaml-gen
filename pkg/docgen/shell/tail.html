@@ -1,0 +1,38 @@
+</div>
+<script>
+function showModule(name){
+    document.querySelectorAll('.module-docs').forEach(d => d.style.display = 'none');
+    const el = document.getElementById('docs-' + name);
+    if(el) el.style.display = 'block';
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.module === name));
+    document.getElementById('content').scrollTop = 0;
+    window.scrollTo({top: 0, behavior: 'instant'});
+    closeNav();
+}
+showModule('project');
+
+/* theme ------------------------------------------------------------------ */
+(function () {
+  var t = null;
+  try { t = localStorage.getItem("theme"); } catch (e) {}
+  if (!t) t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", t);
+  var btn = document.getElementById("theme-toggle");
+  if (btn) btn.addEventListener("click", function () {
+    var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    try { localStorage.setItem("theme", next); } catch (e) {}
+  });
+})();
+
+/* mobile nav --------------------------------------------------------------- */
+function closeNav() { document.body.classList.remove("nav-open"); }
+(function () {
+  var menu = document.getElementById("menu");
+  var scrim = document.getElementById("scrim");
+  if (menu) menu.addEventListener("click", function () { document.body.classList.toggle("nav-open"); });
+  if (scrim) scrim.addEventListener("click", closeNav);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1508 @@
+{
+ "groups": [
+  {
+   "label": "Project",
+   "modules": [
+    {
+     "name": "project",
+     "label": "Project"
+    },
+    {
+     "name": "server",
+     "label": "Server"
+    },
+    {
+     "name": "features",
+     "label": "Features"
+    },
+    {
+     "name": "share",
+     "label": "Share"
+    },
+    {
+     "name": "helpers",
+     "label": "Helpers"
+    }
+   ]
+  },
+  {
+   "label": "Data",
+   "modules": [
+    {
+     "name": "database",
+     "label": "Database"
+    },
+    {
+     "name": "redis",
+     "label": "Redis"
+    },
+    {
+     "name": "session",
+     "label": "Session"
+    },
+    {
+     "name": "enums",
+     "label": "Enums"
+    },
+    {
+     "name": "structs",
+     "label": "Structs"
+    },
+    {
+     "name": "models",
+     "label": "Models"
+    }
+   ]
+  },
+  {
+   "label": "Auth & Security",
+   "modules": [
+    {
+     "name": "authentication",
+     "label": "Authentication"
+    },
+    {
+     "name": "rbac",
+     "label": "RBAC"
+    }
+   ]
+  },
+  {
+   "label": "Middleware",
+   "modules": [
+    {
+     "name": "middleware",
+     "label": "Middleware"
+    }
+   ]
+  },
+  {
+   "label": "Web & UI",
+   "modules": [
+    {
+     "name": "template_engine",
+     "label": "Template engine"
+    },
+    {
+     "name": "static_files",
+     "label": "Static files"
+    },
+    {
+     "name": "seo",
+     "label": "SEO"
+    },
+    {
+     "name": "swagger",
+     "label": "Swagger"
+    },
+    {
+     "name": "i18n",
+     "label": "i18n"
+    }
+   ]
+  },
+  {
+   "label": "Backend modules",
+   "modules": [
+    {
+     "name": "websocket",
+     "label": "WebSocket"
+    },
+    {
+     "name": "chat",
+     "label": "Chat"
+    },
+    {
+     "name": "imap",
+     "label": "IMAP"
+    },
+    {
+     "name": "notifications",
+     "label": "Notifications"
+    },
+    {
+     "name": "cron",
+     "label": "Cron"
+    },
+    {
+     "name": "payment",
+     "label": "Payment"
+    },
+    {
+     "name": "queue",
+     "label": "Queue"
+    },
+    {
+     "name": "webhooks",
+     "label": "Webhooks"
+    },
+    {
+     "name": "sse",
+     "label": "SSE"
+    },
+    {
+     "name": "email",
+     "label": "Email / SMTP"
+    },
+    {
+     "name": "storage",
+     "label": "File Storage"
+    },
+    {
+     "name": "fcm",
+     "label": "FCM Push"
+    }
+   ]
+  },
+  {
+   "label": "DevOps",
+   "modules": [
+    {
+     "name": "observability",
+     "label": "Observability"
+    },
+    {
+     "name": "security",
+     "label": "Security"
+    },
+    {
+     "name": "deployment",
+     "label": "Deployment"
+    },
+    {
+     "name": "ci",
+     "label": "CI/CD"
+    }
+   ]
+  }
+ ],
+ "modules": {
+  "project": {
+   "title": "Project",
+   "subtitle": "Top-level project metadata + the framework switch (the most impactful single toggle in the entire config)",
+   "pre": "<p>The project section defines the Go module path, the user model name, the output directory, and — most importantly — the framework switch (fiber/gin/chi). The framework switch is the DYNAMIC TOGGLE that controls which template variant the generator renders: <code>templates/</code> (fiber, default) vs <code>templates/gin/</code> vs <code>templates/chi/</code>.</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>go.mod</li><li>cmd/&lt;cmd_name&gt;/main.go</li><li>config/config.go</li><li>config/database.go</li><li>config/redis.go</li><li>README.md</li><li>.gitignore</li></ul></div>",
+   "example": "project:\n  module: github.com/username/my_api\n  user_model_name: User\n  framework: fiber    # fiber | gin | chi  ← THE DYNAMIC SWITCH\n  dir: backend        # output sub-dir\n  structure:\n    use_internal: true\n    use_pkg: true\n    use_cmd: true\n    cmd_name: server"
+  },
+  "server": {
+   "title": "Server",
+   "subtitle": "HTTP server config — port, timeouts, body limit, JSON encoder, logger type",
+   "pre": "<p>The server section configures the HTTP server. The <code>json_encoder</code> + <code>logger_type</code> fields are DYNAMIC SWITCHES — empty string uses the Go stdlib; <code>sonic</code> switches to bytedance/sonic (faster JSON); <code>zap</code> switches to uber/zap (structured logging).</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>cmd/&lt;cmd_name&gt;/main.go (with the chosen JSON encoder + logger wired in)</li></ul></div>",
+   "example": "server:\n  port: \"3000\"\n  body_limit: 50 * 1024 * 1024\n  read_timeout: 10 * time.Second\n  write_timeout: 10 * time.Second\n  json_encoder: sonic    # \"\" | sonic\n  logger_type: zap       # \"\" | zap"
+  },
+  "database": {
+   "title": "Database",
+   "subtitle": "PostgreSQL connection config (sqlc — NOT GORM). Driver is fixed at postgres.",
+   "pre": "<p>The generator emits <strong>sqlc</strong> queries + a <code>*repopkg.Store</code> struct that wraps the sqlc-generated <code>Queries</code>. The handler templates call <code>h.Store.GetUser(ctx, db.GetUserParams{...})</code> — never <code>db.First(&user, id)</code>. Driver is fixed at <code>postgres</code> because sqlc only supports Postgres (the SQL templates use Postgres-specific syntax: BIGSERIAL, JSONB, ON CONFLICT, RETURNING).</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>internal/db/schema/&lt;model&gt;.sql</li><li>internal/db/queries/&lt;model&gt;.sql</li><li>internal/repository/store.go</li><li>sqlc.yaml</li><li>internal/types/types.go</li><li>config/database.go</li></ul></div>",
+   "example": "database:\n  driver: postgres\n  host_env: DATABASE_HOST\n  port_env: DATABASE_PORT\n  name_env: DATABASE_NAME\n  user_env: DATABASE_USER\n  password_env: DATABASE_PASSWORD\n  ssl_mode_env: DATABASE_SSL_MODE\n  max_open_conns: 25\n  max_idle_conns: 5\n  conn_max_lifetime: 5 * time.Minute"
+  },
+  "redis": {
+   "title": "Redis",
+   "subtitle": "Redis cache + OTP storage. Optional — falls back to in-memory.",
+   "pre": "<p>Redis is optional. When disabled, OTP codes are stored in a Go map (lost on restart); RBAC permission cache uses a sync.Map. Everything still works — just less durable.</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>config/redis.go</li></ul></div>",
+   "example": "redis:\n  enabled: true\n  host_env: REDIS_ADDR\n  password_env: REDIS_PASSWORD\n  db_env: REDIS_DB\n  pool_size: 20\n  min_idle_conns: 5\n  max_retries: 3"
+  },
+  "session": {
+   "title": "Session",
+   "subtitle": "Cookie-based session store — required by web_auth + social_auth endpoints",
+   "pre": "<p>Session uses a cookie store. Required when <code>authentication.web_auth.enabled: true</code> or any social_auth endpoint with <code>endpoints.web</code>.</p>\n        <div class=\"callout warn\"><strong>Prerequisites:</strong><ul><li>authentication.web_auth.enabled: true (ABORT otherwise)</li></ul></div>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>middleware.go (SetupWebMiddleware with session store)</li></ul></div>",
+   "example": "session:\n  enabled: true\n  secret_key_env: SESSION_SECRET\n  cookies_secret_env: COOKIES_SECRET\n  store_context_key: session\n  expiration: 24 * time.Hour\n  same_site: Lax\n  cookie_http_only: true\n  cookie_secure: false"
+  },
+  "authentication": {
+   "title": "Authentication",
+   "subtitle": "JWT + email/password + social auth (Google/Facebook) + email verification (OTP) + forgot/reset + web auth",
+   "pre": "<p>The authentication section is the heart of the user-facing API. It supports JWT access tokens, email/password login (bcrypt), social OAuth2 (Google/Facebook), email verification (OTP at registration), forgot/reset password (OTP via email), refresh token rotation, and web (cookie-based) auth for the dashboard.</p>\n        <div class=\"callout warn\"><strong>Prerequisites:</strong><ul><li>A User model must exist (name in project.user_model_name)</li><li>email_verification requires email.enabled</li><li>forgot_password requires email.enabled</li><li>web_auth requires session.enabled</li></ul></div>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>pkg/dto/auth_dto.go</li><li>internal/db/queries/auth.sql</li><li>pkg/auth/helpers.go</li><li>internal/api/handlers/auth.go</li><li>internal/api/handlers/social_auth.go (when social enabled)</li><li>internal/web/auth/web_auth_handler.go (when web_auth enabled)</li><li>html/templates/email/{verify_email,reset_password}.html (write-once)</li></ul></div>",
+   "example": "authentication:\n  enabled: true\n  jwt:\n    enabled: true\n    algorithm: HS256\n    expiry_hours: 24\n    secret_key_env: JWT_SECRET\n  email_password:\n    enabled: true\n    bcrypt_cost: 14\n    forgot_password:\n      enabled: false\n  email_verification:\n    enabled: false\n    require_on_registration: false\n    otp_length: 6\n    otp_expiry: 10m\n  social_auth:\n    google:\n      enabled: false\n      client_id_env: GOOGLE_CLIENT_ID\n    facebook:\n      enabled: false\n      client_id_env: FACEBOOK_CLIENT_ID\n  refresh_token:\n    enabled: true\n    expiry: 168h\n  web_auth:\n    enabled: true"
+  },
+  "rbac": {
+   "title": "RBAC",
+   "subtitle": "Role-based access control — roles, permissions, cache, API controller, web dashboard",
+   "pre": "<p>RBAC provides role-based permission checks. Each role has a list of permissions (dot-separated, e.g. <code>post.view</code>, <code>post.manage</code>). The <code>all_privileges</code> role bypasses all checks. Cache can be local (sync.Map) or Redis.</p>\n        <div class=\"callout warn\"><strong>Prerequisites:</strong><ul><li>authentication.enabled: true (ABORT otherwise)</li></ul></div>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>internal/db/schema/schema_rbac.sql</li><li>internal/db/queries/rbac.sql</li><li>pkg/rbac/{helpers,service}.go</li><li>internal/api/handlers/rbac.go</li><li>internal/web/dashboard/rbac.go + html/templates/rbac/admin.html (when web_dashboard.enabled)</li></ul></div>",
+   "example": "rbac:\n  enabled: true\n  default_role: user\n  all_privileges: super_admin\n  model_field: Role\n  cache: local\n  roles:\n    - name: admin\n      dashboard_path: /admin\n      permissions: [admin.view, admin.manage]\n    - name: user\n      dashboard_path: /dashboard\n      permissions: [dashboard.view]\n  controller:\n    enabled: true\n    base_path: /api/rbac\n  web_dashboard:\n    enabled: true"
+  },
+  "middleware": {
+   "title": "Middleware",
+   "subtitle": "CORS, CSRF, rate-limit, compression, logging, maintenance, RBAC, web_auth, + named definitions",
+   "pre": "<p>The middleware section configures built-in middleware (cors, csrf, rate_limit, compression, logging, maintenance, rbac, dashboard, web_auth) + named reusable definitions (jwt, api_key, session, rate_limit, header_check, combined, custom).</p>\n        <div class=\"callout warn\"><strong>Prerequisites:</strong><ul><li>authentication.enabled: true (for rbac + web_auth middleware)</li></ul></div>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>internal/api/middleware/middleware.go</li><li>html/templates/errors/maintenance.html (when maintenance.enabled)</li></ul></div>",
+   "example": "middleware:\n  cors:\n    enabled: true\n    allow_origins: \"*\"\n    allow_credentials: false\n  csrf:\n    enabled: true\n    header: X-CSRFToken\n  rate_limit:\n    enabled: true\n  compression:\n    enabled: true\n    level: best_speed\n  logging:\n    enabled: true\n    log_body: false\n  maintenance:\n    enabled: false\n  rbac:\n    enabled: true\n  dashboard:\n    enabled: true\n  web_auth:\n    enabled: true\n  definitions: []"
+  },
+  "websocket": {
+   "title": "WebSocket",
+   "subtitle": "Real-time hub — pools, channels, events, presence, rooms",
+   "pre": "<p>WebSocket provides real-time bidirectional communication. The hub manages pools (per-user/room/connection message routing), channels (broadcast fan-out), events (named message types), presence (online/offline tracking), and rooms (joinable groups).</p>\n        <div class=\"callout warn\"><strong>Prerequisites:</strong><ul><li>authentication.enabled: true</li></ul></div>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>internal/websocket/{base,hub,handlers}.go</li></ul></div>",
+   "example": "websocket:\n  enabled: true\n  path: /ws\n  handler_type: unified\n  authentication:\n    method: jwt\n    jwt:\n      secret_key_env: JWT_SECRET\n      algorithm: HS256\n  connection:\n    read_buffer_size: 1024\n    write_buffer_size: 1024\n    ping_period: 54\n    max_message_size: 512\n  presence:\n    enabled: true\n  hub:\n    pools:\n      - name: admin_pool\n        key_by: user_id\n        enabled: true\n    channels:\n      - name: notify\n        buffer_size: 100\n        drop_on_full: true\n        enabled: true\n  events:\n    - name: chat_message\n      handler_type: chat_message\n      broadcast_to: [admin_pool]\n      persist: true\n      requires_auth: true"
+  },
+  "chat": {
+   "title": "Chat",
+   "subtitle": "Admin-to-user + user-to-user chat with WebSocket real-time + DB-backed conversations",
+   "pre": "<p>Chat provides a full messaging system with conversations + messages stored in the database. Supports admin-to-user (support mode) and user-to-user messaging. When realtime_enabled, messages are delivered via WebSocket.</p>\n        <div class=\"callout warn\"><strong>Prerequisites:</strong><ul><li>authentication.enabled: true</li></ul></div>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>internal/db/schema/schema_chat.sql</li><li>internal/db/queries/chat.sql</li><li>pkg/{dto/chat_dto,response/chat_response}.go</li><li>internal/api/handlers/chat.go</li><li>internal/web/dashboard/web_chat_handler.go + html/templates/chat/admin.html (when web_dashboard.enabled)</li></ul></div>",
+   "example": "chat:\n  enabled: true\n  storage: database\n  modes:\n    support: true\n    user_to_user: false\n  realtime_enabled: true\n  typing_indicators: true\n  models:\n    conversation: conversations\n    message: messages\n  controller:\n    enabled: true\n    base_path: /api/chat\n  web_dashboard:\n    enabled: true"
+  },
+  "imap": {
+   "title": "IMAP",
+   "subtitle": "Incoming email fetch service + REST API + admin UI",
+   "pre": "<p>IMAP pulls incoming emails from an IMAP mailbox into the local DB, then exposes them via REST + an admin UI. Supports inbox/sent/starred/important views, compose (via SMTP), search, bulk actions.</p>\n        <div class=\"callout warn\"><strong>Prerequisites:</strong><ul><li>authentication.enabled: true</li><li>email.enabled: true (for the compose path)</li></ul></div>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>internal/db/schema/schema_email.sql</li><li>internal/db/queries/email.sql</li><li>pkg/email/{sendMail,service}.go</li><li>internal/api/handlers/email.go</li><li>internal/web/dashboard/email.go + html/templates/email/admin.html (when web_dashboard.enabled)</li></ul></div>",
+   "example": "imap:\n  enabled: true\n  host_env: IMAP_HOST\n  port_env: IMAP_PORT\n  user_env: IMAP_EMAIL\n  password_env: IMAP_PASSWORD\n  use_ssl: true\n  mailbox: INBOX\n  fetch_interval: 5m\n  mark_as_read: true\n  max_emails_per_fetch: 50\n  fetch_sent: true\n  controller:\n    enabled: true\n  web_dashboard:\n    enabled: true"
+  },
+  "notifications": {
+   "title": "Notifications",
+   "subtitle": "In-app notifications + optional WebSocket channel + FCM push",
+   "pre": "<p>Notifications provides a DB-backed notification system with optional real-time delivery via WebSocket + push delivery via FCM. Each notification has a user_id, title, body, read_at timestamp.</p>\n        <div class=\"callout warn\"><strong>Prerequisites:</strong><ul><li>authentication.enabled: true</li><li>websocket.enabled: true (when notifications.websocket.enabled)</li><li>fcm.enabled: true (when notifications.push.enabled)</li></ul></div>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>internal/db/schema/schema_notification.sql</li><li>internal/db/queries/notification.sql</li><li>pkg/notification/notifier.go</li><li>internal/api/handlers/notification.go</li></ul></div>",
+   "example": "notifications:\n  enabled: true\n  model:\n    timestamps: true\n    soft_delete: true\n  controller:\n    enabled: true\n    base_path: /api/notifications\n  websocket:\n    enabled: true\n    broadcast_to_user: true\n  push:\n    enabled: false"
+  },
+  "cron": {
+   "title": "Cron",
+   "subtitle": "Scheduled jobs — DYNAMIC (DB-backed, runtime-addable) OR FIXED (YAML-backed)",
+   "pre": "<p>Cron provides scheduled job execution. DYNAMIC mode stores jobs in the database (runtime-addable via REST API). FIXED mode emits Go code for each job at generation time. The <code>dynamic</code> field is the DYNAMIC SWITCH between the two modes.</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>backend/pkg/cron/{manager,store,registry,builtin_imap}.go</li><li>backend/internal/api/handlers/cron.go (when controller.enabled)</li><li>internal/db/{schema,queries}/cron_jobs.sql (when dynamic=true)</li></ul></div>",
+   "example": "cron:\n  enabled: true\n  dynamic: true\n  timezone: UTC\n  builtin_jobs:\n    - name: cleanup_expired_sessions\n      schedule: \"0 2 * * *\"\n      handler: CleanupExpiredSessions\n      enabled: true\n  controller:\n    enabled: true\n    base_path: /api/cron"
+  },
+  "payment": {
+   "title": "Payment",
+   "subtitle": "Stripe + PayPal gateways (real SDKs — not mocks) + auto-wired manager",
+   "pre": "<p>Payment provides a unified payment interface supporting Stripe + PayPal. Uses the OFFICIAL SDKs (stripe-go + paypal-sdk-go) — not mocks. The manager is auto-wired in main.go (init() blocks auto-queue providers).</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>backend/pkg/payment/{types,manager,stripe,paypal}.go</li><li>backend/internal/api/handlers/payment.go (when controller.enabled)</li><li>internal/db/{schema,queries}/payments.sql</li></ul></div>",
+   "example": "payment:\n  enabled: true\n  gateways:\n    stripe:\n      enabled: true\n      secret_key_env: STRIPE_SECRET_KEY\n      webhook_secret_env: STRIPE_WEBHOOK_SECRET\n    paypal:\n      enabled: false\n  controller:\n    enabled: true\n    base_path: /api/payments"
+  },
+  "queue": {
+   "title": "Queue",
+   "subtitle": "Background job queue — in-memory / Redis / Asynq",
+   "pre": "<p>Queue provides a background job processing system. Supports in-memory (dev), Redis (production), or Asynq (distributed). Jobs are defined in YAML + auto-registered at startup.</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>backend/pkg/worker/worker.go</li></ul></div>",
+   "example": "queue:\n  enabled: true\n  driver: redis\n  workers: 10\n  retry_attempts: 3\n  retry_delay: 10s\n  jobs:\n    - name: send_welcome_email\n      handler: SendWelcomeEmail\n      enabled: true"
+  },
+  "webhooks": {
+   "title": "Webhooks",
+   "subtitle": "Outbound webhook dispatcher — DB-backed subscriptions + retry + HMAC signing",
+   "pre": "<p>Webhooks provides an outbound webhook dispatcher. Subscriptions are stored in the database. Each event has a URL, HTTP method, signing secret, headers. Retries with exponential backoff.</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>backend/pkg/webhook/dispatcher.go</li><li>internal/db/{schema,queries}/webhooks.sql</li></ul></div>",
+   "example": "webhooks:\n  enabled: true\n  retry_attempts: 5\n  timeout: 10s\n  signing_secret_env: WEBHOOK_SIGNING_SECRET\n  events:\n    - name: order.created\n      url: https://example.com/webhook\n      method: POST\n  controller:\n    enabled: true\n    base_path: /api/webhooks"
+  },
+  "sse": {
+   "title": "SSE",
+   "subtitle": "Server-Sent Events streaming endpoint",
+   "pre": "<p>SSE provides a one-way streaming endpoint (server → client) for real-time updates. Clients connect via EventSource API. Supports named event channels for targeted broadcasting.</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>backend/internal/api/handlers/sse.go</li></ul></div>",
+   "example": "sse:\n  enabled: true\n  endpoint: /api/events/stream\n  events:\n    - name: notify\n      broadcast_to: [admin_pool]"
+  },
+  "email": {
+   "title": "Email / SMTP",
+   "subtitle": "SMTP sender — required by email_verification, forgot_password, IMAP compose, notifications",
+   "pre": "<p>Email provides SMTP sending. Supports plain SMTP, SendGrid, Mailgun, SES. Required by authentication.email_verification, authentication.email_password.forgot_password, IMAP compose, and notifications.push.</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>pkg/email/{sendMail,service}.go</li></ul></div>",
+   "example": "email:\n  enabled: true\n  from: noreply@example.com\n  provider: smtp\n  smtp_host_env: SMTP_HOST\n  smtp_port_env: SMTP_PORT\n  smtp_user_env: SMTP_EMAIL\n  smtp_password_env: SMTP_EMAIL_PASSWORD"
+  },
+  "storage": {
+   "title": "File Storage",
+   "subtitle": "File uploads — Supabase, S3, or local filesystem",
+   "pre": "<p>Storage provides file upload support. Supports local filesystem, Supabase, or AWS S3. Required by any model field with <code>file_upload: true</code>.</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>pkg/storage/{provider,supabase_storage,uploader}.go</li></ul></div>",
+   "example": "storage:\n  enabled: true\n  provider: supabase\n  supabase:\n    url_env: STORAGE_SUPABASE_URL\n    token_env: STORAGE_SUPABASE_TOKEN\n    bucket_name_env: STORAGE_SUPABASE_BUCKET_NAME"
+  },
+  "fcm": {
+   "title": "FCM Push",
+   "subtitle": "Firebase Cloud Messaging — push to mobile + web",
+   "pre": "<p>FCM provides push notification delivery via Firebase Cloud Messaging. Required by notifications.push.</p>\n        <div class=\"callout warn\"><strong>Prerequisites:</strong><ul><li>authentication.enabled: true (for admin endpoints)</li></ul></div>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>pkg/fcm/sender.go</li></ul></div>",
+   "example": "fcm:\n  enabled: true\n  credentials_path_env: FCM_CREDENTIALS_PATH\n  project_id_env: FCM_PROJECT_ID\n  save_to_database: false\n  admin_topic_env: admin_default"
+  },
+  "observability": {
+   "title": "Observability",
+   "subtitle": "10 sub-modules: cache, circuit_breaker, audit, idempotency, loadshed, helmet, monitor, metrics, recover, request_id, health",
+   "pre": "<p>Observability provides 10+ middleware sub-modules for production resilience. Each is independently toggleable. The umbrella switch <code>observability.enabled</code> gates all sub-modules.</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>backend/internal/api/middleware/observability.go</li></ul></div>",
+   "example": "observability:\n  enabled: true\n  cache:\n    enabled: true\n    ttl: 30s\n  circuit_breaker:\n    enabled: true\n    failure_threshold: 5\n  audit:\n    enabled: true\n    retained_days: 90\n  metrics:\n    enabled: true\n    port: 9090\n    path: /metrics\n  health:\n    enabled: true\n    check_redis: true"
+  },
+  "security": {
+   "title": "Security",
+   "subtitle": "Trivy + Gosec + Semgrep + SCA + SAST + secrets + container + IaC scanning",
+   "pre": "<p>Security configures CI/CD scanning tools. No runtime impact — these are scan configs emitted as .trivy.yaml, .gosec.json, .semgrep.yml.</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>.trivy.yaml</li><li>.gosec.json</li><li>.semgrep.yml</li><li>Makefile.security</li></ul></div>",
+   "example": "security:\n  secrets_scanning: true\n  dependency_scanning: true\n  scanning:\n    enabled: true\n    sca:\n      enabled: true\n      fail_on_find: false\n    sast:\n      enabled: true\n    container:\n      enabled: true\n    coverage:\n      enabled: true\n      minimum: 80"
+  },
+  "deployment": {
+   "title": "Deployment",
+   "subtitle": "Dockerfile + docker-compose + Kubernetes + nginx/Traefik load balancer",
+   "pre": "<p>Deployment configures Docker, Kubernetes, and load balancer (nginx or Traefik). Docker emits a multi-stage Dockerfile. K8s emits configmap/secret/deployment/service/hpa/pdb/ingress manifests. Load balancer emits nginx.conf or traefik.yaml.</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>Dockerfile</li><li>docker-compose.yml</li><li>deploy/nginx.conf (or traefik.yaml)</li><li>backend/k8s/*.yaml (when k8s.enabled)</li></ul></div>",
+   "example": "deployment:\n  docker:\n    multi_stage: true\n    port: 8080\n  kubernetes:\n    enabled: true\n    replicas: 3\n    service_type: ClusterIP\n    ingress:\n      enabled: true\n  load_balancer:\n    type: nginx\n    tls: true"
+  },
+  "ci": {
+   "title": "CI/CD",
+   "subtitle": "GitHub Actions / GitLab CI workflows + pre-commit hooks",
+   "pre": "<p>CI configures CI/CD pipelines. Supports GitHub Actions, GitLab CI, and pre-commit hooks (go fmt, goimports, govet, gosec, trivy, semgrep).</p>",
+   "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>.github/workflows/ci.yml</li><li>.gitlab-ci.yml</li><li>.pre-commit-config.yaml</li></ul></div>",
+   "example": "ci:\n  enabled: true\n  provider: github\n  go_version: \"1.22\"\n  steps:\n    lint: true\n    test: true\n    build: true\n    docker: true\n    deploy: false\n  github_actions:\n    enabled: true\n  pre_commit:\n    enabled: true\n    gofmt: true\n    goimports: true\n    govet: true\n    gosec: true"
+  },
+  "helpers": {
+   "title": "Helpers",
+   "subtitle": "Opt-in utility packages the generated code can import",
+   "pre": "<p>Switch on only the helper packages you want generated: <code>math_helpers</code>, <code>string_helpers</code>, <code>random_helpers</code>, <code>time_helpers</code> and <code>validation_helpers</code>. They are independent of authentication and RBAC.</p>",
+   "post": "",
+   "example": null
+  },
+  "i18n": {
+   "title": "i18n",
+   "subtitle": "Languages your application supports",
+   "pre": "<p>Enable it and list each language with a display <code>name</code> and a language <code>code</code> (for example <code>en</code>). Translation catalogs are used for localized messages in generated handlers and pages.</p>",
+   "post": "",
+   "example": null
+  },
+  "template_engine": {
+   "title": "Template engine",
+   "subtitle": "HTML template engine for dashboard and error pages",
+   "pre": "<p>Controls how server-rendered HTML is loaded: the file <code>extension</code>, whether templates <code>reload</code> on every request (handy in development) and the <code>time_format</code> used when rendering dates.</p>",
+   "post": "",
+   "example": null
+  },
+  "static_files": {
+   "title": "Static files",
+   "subtitle": "Serve CSS, JavaScript and images",
+   "pre": "<p>When enabled, the generated server serves the <code>static/</code> folder under the configured <code>route</code> (default <code>/static</code>). The dashboard pages load <code>static/js/crud.js</code> and your compiled CSS from here.</p>",
+   "post": "",
+   "example": null
+  },
+  "features": {
+   "title": "Features",
+   "subtitle": "Global feature toggles",
+   "pre": "<p>Switches that change what is generated project-wide. <code>cron_jobs</code> turns on the scheduled-jobs support used by the <code>cron</code> module.</p>",
+   "post": "",
+   "example": null
+  },
+  "swagger": {
+   "title": "Swagger",
+   "subtitle": "OpenAPI documentation for the REST API",
+   "pre": "<p>When enabled the generator emits an OpenAPI description of your endpoints. Fill in the document metadata (<code>title</code>, <code>description</code>, <code>version</code>, <code>host</code>, <code>base_path</code>, <code>schemes</code>, <code>contact</code>) to control how it is presented.</p>",
+   "post": "",
+   "example": null
+  },
+  "share": {
+   "title": "Share",
+   "subtitle": "Share layers between services through a separate module",
+   "pre": "<p>Use this when several services need the same domain code. Choose which <code>layers</code> live in the shared module, where it lives (<code>dir</code>) and, optionally, its own <code>module</code> path. Service-specific configuration is never shared.</p>",
+   "post": "",
+   "example": null
+  },
+  "enums": {
+   "title": "Enums",
+   "subtitle": "Reusable enum types",
+   "pre": "<p>Declare an enum once (<code>name</code>, <code>values</code>, optional <code>default</code>) and reference it by name from any model field, for example <code>type: Visibility</code>. The dashboard form shows enum fields as dropdowns.</p>",
+   "post": "",
+   "example": null
+  },
+  "structs": {
+   "title": "Structs",
+   "subtitle": "Reusable JSON struct types",
+   "pre": "<p>Declare a struct once and use it as the type of a JSON column or a list of JSON objects. Each struct has a <code>name</code> and typed <code>fields</code>. Structs are stored as JSON and are never embedded as columns.</p>",
+   "post": "",
+   "example": null
+  },
+  "models": {
+   "title": "Models",
+   "subtitle": "Tables, fields, DTOs, endpoints and dashboard pages",
+   "pre": "<p>Each model becomes a table, typed SQL (sqlc), DTOs, REST handlers and routes. Describe its <code>fields</code>, then opt into behaviour such as <code>soft_delete</code>, <code>timestamps</code>, file uploads and <code>web_dashboard</code>. With <code>web_dashboard.enabled: true</code> the generator also writes list, create, edit and show pages for the model.</p>",
+   "post": "",
+   "example": null
+  },
+  "seo": {
+   "title": "SEO",
+   "subtitle": "Titles, descriptions, canonical URLs, Open Graph, Twitter cards and JSON-LD",
+   "pre": "<p>Generates <code>html/templates/seo/seo.html</code> on every run: a <code>ui/seo</code> component plus one <code>seo/&lt;page&gt;</code> template per page key. Include a page's template in its <code>&lt;head&gt;</code>. When disabled, every page is emitted as <code>noindex,nofollow</code>.</p>",
+   "post": "<div class=\"callout info\"><strong>Built-in page keys:</strong><ul><li>signin, signup, forgot_password, reset_password, verify_email, admin, error</li><li>Add your own under <code>seo.pages</code> and use <code>{{template \"seo/&lt;key&gt;\" .}}</code></li></ul></div>",
+   "example": null
+  }
+ },
+ "fields": {
+  "project.module": {
+   "default": "",
+   "desc": "Go module path (e.g. <code>github.com/username/app</code>). Used in go.mod + every internal import.",
+   "req": true
+  },
+  "project.user_model_name": {
+   "default": "",
+   "desc": "Name of the model that holds users (typically <code>User</code>). Must match a model in <code>models:</code>.",
+   "req": true
+  },
+  "project.framework": {
+   "default": "fiber",
+   "desc": "DYNAMIC SWITCH — <code>fiber</code> (default) / <code>gin</code> / <code>chi</code>. The generator looks up <code>templates/&lt;framework&gt;/&lt;path&gt;</code> first; falls back to <code>templates/&lt;path&gt;</code>.",
+   "req": false
+  },
+  "project.dir": {
+   "default": "''",
+   "desc": "Output sub-directory. All generated files land under <code>&lt;output&gt;/&lt;dir&gt;/</code>. Set to <code>backend</code> for a monorepo layout.",
+   "req": false
+  },
+  "project.structure.use_internal": {
+   "default": "true",
+   "desc": "Emit the <code>internal/</code> directory (handlers, routes, middleware, websocket, web).",
+   "req": false
+  },
+  "project.structure.use_pkg": {
+   "default": "true",
+   "desc": "Emit the <code>pkg/</code> directory (auth, dto, email, errors, fcm, i18n, jwt, notification, rbac, response, storage, utils).",
+   "req": false
+  },
+  "project.structure.use_cmd": {
+   "default": "true",
+   "desc": "Emit the <code>cmd/&lt;cmd_name&gt;/main.go</code> entrypoint.",
+   "req": false
+  },
+  "project.structure.cmd_name": {
+   "default": "server",
+   "desc": "Sub-directory name under <code>cmd/</code>.",
+   "req": false
+  },
+  "server.port": {
+   "default": "3000",
+   "desc": "HTTP port.",
+   "req": true
+  },
+  "server.body_limit": {
+   "default": "50 * 1024 * 1024",
+   "desc": "Max request body size (Go expression).",
+   "req": true
+  },
+  "server.read_timeout": {
+   "default": "10 * time.Second",
+   "desc": "Read timeout.",
+   "req": true
+  },
+  "server.write_timeout": {
+   "default": "10 * time.Second",
+   "desc": "Write timeout.",
+   "req": true
+  },
+  "server.json_encoder": {
+   "default": "''",
+   "desc": "DYNAMIC SWITCH — <code>''</code> uses stdlib encoding/json; <code>sonic</code> switches to bytedance/sonic.",
+   "req": true
+  },
+  "server.logger_type": {
+   "default": "''",
+   "desc": "DYNAMIC SWITCH — <code>''</code> uses stdlib log; <code>zap</code> switches to uber/zap.",
+   "req": true
+  },
+  "database.driver": {
+   "default": "",
+   "desc": "Must be <code>postgres</code> (sqlc only).",
+   "req": true
+  },
+  "database.host_env": {
+   "default": "",
+   "desc": "Env var name holding the DB host.",
+   "req": true
+  },
+  "database.port_env": {
+   "default": "",
+   "desc": "Env var name holding the DB port.",
+   "req": true
+  },
+  "database.name_env": {
+   "default": "",
+   "desc": "Env var name holding the DB name.",
+   "req": true
+  },
+  "database.user_env": {
+   "default": "",
+   "desc": "Env var name holding the DB user.",
+   "req": true
+  },
+  "database.password_env": {
+   "default": "",
+   "desc": "Env var name holding the DB password.",
+   "req": true
+  },
+  "database.ssl_mode_env": {
+   "default": "",
+   "desc": "Env var name holding the SSL mode.",
+   "req": true
+  },
+  "database.max_open_conns": {
+   "default": "25",
+   "desc": "Connection pool: max open connections.",
+   "req": false
+  },
+  "database.max_idle_conns": {
+   "default": "5",
+   "desc": "Connection pool: max idle connections.",
+   "req": false
+  },
+  "database.conn_max_lifetime": {
+   "default": "5 * time.Minute",
+   "desc": "Connection pool: max lifetime per connection.",
+   "req": false
+  },
+  "redis.enabled": {
+   "default": "true",
+   "desc": "When true: redis client wired into main.go; OTP cache + RBAC cache use Redis. When false: in-memory maps.",
+   "req": true
+  },
+  "redis.host_env": {
+   "default": "REDIS_ADDR",
+   "desc": "Env var holding the Redis address.",
+   "req": true
+  },
+  "redis.password_env": {
+   "default": "''",
+   "desc": "Env var holding the Redis password.",
+   "req": true
+  },
+  "redis.db_env": {
+   "default": "''",
+   "desc": "Env var holding the Redis DB index.",
+   "req": true
+  },
+  "redis.pool_size": {
+   "default": "20",
+   "desc": "Connection pool size.",
+   "req": true
+  },
+  "redis.min_idle_conns": {
+   "default": "5",
+   "desc": "Min idle connections.",
+   "req": true
+  },
+  "redis.max_retries": {
+   "default": "3",
+   "desc": "Max retries on transient failures.",
+   "req": true
+  },
+  "session.secret_key_env": {
+   "default": "",
+   "desc": "Env var holding the session signing secret.",
+   "req": true
+  },
+  "session.enabled": {
+   "default": "true",
+   "desc": "Master switch.",
+   "req": false
+  },
+  "session.cookies_secret_env": {
+   "default": "''",
+   "desc": "Env var holding the cookie encryption secret.",
+   "req": false
+  },
+  "session.store_context_key": {
+   "default": "session",
+   "desc": "Context key for the session store.",
+   "req": false
+  },
+  "session.expiration": {
+   "default": "24 * time.Hour",
+   "desc": "Session lifetime.",
+   "req": false
+  },
+  "session.same_site": {
+   "default": "Lax",
+   "desc": "SameSite attribute: Lax / Strict / None.",
+   "req": false
+  },
+  "session.cookie_http_only": {
+   "default": "true",
+   "desc": "HTTP-only flag.",
+   "req": false
+  },
+  "session.cookie_secure": {
+   "default": "false",
+   "desc": "Secure flag (HTTPS only).",
+   "req": false
+  },
+  "authentication.enabled": {
+   "default": "",
+   "desc": "Master switch.",
+   "req": true
+  },
+  "authentication.identifier.login_methods[]": {
+   "default": "",
+   "desc": "List of fields users can log in with (e.g. email, username). Each needs <code>repository_method</code>.",
+   "req": true
+  },
+  "authentication.identifier.register_fields[]": {
+   "default": "",
+   "desc": "Fields collected at registration (e.g. email, fullname, phone).",
+   "req": true
+  },
+  "authentication.jwt.enabled": {
+   "default": "true",
+   "desc": "JWT access token support.",
+   "req": false
+  },
+  "authentication.jwt.algorithm": {
+   "default": "HS256",
+   "desc": "HS256 / HS384 / HS512 / RS256 / RS384 / RS512.",
+   "req": false
+  },
+  "authentication.jwt.expiry_hours": {
+   "default": "24",
+   "desc": "Access token lifetime.",
+   "req": false
+  },
+  "authentication.jwt.secret_key_env": {
+   "default": "JWT_SECRET",
+   "desc": "Env var holding the JWT signing secret.",
+   "req": false
+  },
+  "authentication.email_password.enabled": {
+   "default": "true",
+   "desc": "Email + password login (bcrypt).",
+   "req": false
+  },
+  "authentication.email_password.bcrypt_cost": {
+   "default": "14",
+   "desc": "bcrypt cost factor (10–14 recommended).",
+   "req": false
+  },
+  "authentication.email_password.forgot_password.enabled": {
+   "default": "false",
+   "desc": "Forgot-password flow (sends OTP email). Requires email.enabled.",
+   "req": false
+  },
+  "authentication.email_verification.enabled": {
+   "default": "false",
+   "desc": "Email verification (sends OTP at registration). Requires email.enabled.",
+   "req": false
+  },
+  "authentication.email_verification.otp_length": {
+   "default": "6",
+   "desc": "OTP digit count (4 or 6).",
+   "req": false
+  },
+  "authentication.email_verification.otp_expiry": {
+   "default": "10m",
+   "desc": "Go duration string.",
+   "req": false
+  },
+  "authentication.social_auth.google.enabled": {
+   "default": "false",
+   "desc": "Google OAuth2 login.",
+   "req": false
+  },
+  "authentication.social_auth.facebook.enabled": {
+   "default": "false",
+   "desc": "Facebook OAuth2 login.",
+   "req": false
+  },
+  "authentication.refresh_token.enabled": {
+   "default": "true",
+   "desc": "Refresh token rotation.",
+   "req": false
+  },
+  "authentication.refresh_token.expiry": {
+   "default": "168h",
+   "desc": "Refresh token lifetime (7 days).",
+   "req": false
+  },
+  "authentication.web_auth.enabled": {
+   "default": "false",
+   "desc": "Web (cookie-based) auth for the dashboard. Requires session.enabled.",
+   "req": false
+  },
+  "rbac.default_role": {
+   "default": "",
+   "desc": "Role assigned to new users (e.g. user).",
+   "req": true
+  },
+  "rbac.all_privileges": {
+   "default": "",
+   "desc": "Super-admin role name (bypasses all checks; e.g. super_admin).",
+   "req": true
+  },
+  "rbac.model_field": {
+   "default": "",
+   "desc": "User model field holding the role (e.g. Role).",
+   "req": true
+  },
+  "rbac.roles[]": {
+   "default": "",
+   "desc": "List of role objects: {name, dashboard_path, permissions}.",
+   "req": true
+  },
+  "rbac.enabled": {
+   "default": "false",
+   "desc": "Master switch.",
+   "req": false
+  },
+  "rbac.service_name": {
+   "default": "RBACService",
+   "desc": "Go struct name.",
+   "req": false
+  },
+  "rbac.cache": {
+   "default": "local",
+   "desc": "Cache backend: local (sync.Map) or redis.",
+   "req": false
+  },
+  "rbac.controller.enabled": {
+   "default": "true",
+   "desc": "REST API for managing roles + permissions.",
+   "req": false
+  },
+  "rbac.controller.base_path": {
+   "default": "/api/rbac",
+   "desc": "REST base path.",
+   "req": false
+  },
+  "rbac.web_dashboard.enabled": {
+   "default": "false",
+   "desc": "Admin UI for managing roles + permissions.",
+   "req": false
+  },
+  "middleware.cors.enabled": {
+   "default": "true",
+   "desc": "CORS support.",
+   "req": true
+  },
+  "middleware.cors.allow_origins": {
+   "default": "*",
+   "desc": "Comma-separated origins (or *). NOTE: allow_credentials=true is incompatible with allow_origins=* (browsers reject).",
+   "req": true
+  },
+  "middleware.cors.allow_credentials": {
+   "default": "false",
+   "desc": "Allow credentials. Must be false when allow_origins=*.",
+   "req": true
+  },
+  "middleware.csrf.enabled": {
+   "default": "true",
+   "desc": "Double-submit-cookie CSRF protection.",
+   "req": true
+  },
+  "middleware.rate_limit.enabled": {
+   "default": "true",
+   "desc": "Per-IP rate limiter.",
+   "req": true
+  },
+  "middleware.compression.enabled": {
+   "default": "true",
+   "desc": "gzip/deflate response compression.",
+   "req": true
+  },
+  "middleware.logging.enabled": {
+   "default": "true",
+   "desc": "Request logging.",
+   "req": true
+  },
+  "middleware.maintenance.enabled": {
+   "default": "false",
+   "desc": "Maintenance mode (503 + redirect to /under-maintenance).",
+   "req": true
+  },
+  "middleware.definitions[]": {
+   "default": "[]",
+   "desc": "Named reusable middleware: {name, type: jwt|api_key|session|rate_limit|header_check|combined|custom, ...}.",
+   "req": true
+  },
+  "websocket.enabled": {
+   "default": "false",
+   "desc": "Master switch.",
+   "req": true
+  },
+  "websocket.path": {
+   "default": "/ws",
+   "desc": "WebSocket endpoint path.",
+   "req": true
+  },
+  "websocket.handler_type": {
+   "default": "dedicated",
+   "desc": "dedicated (separate handlers) or unified (ws inside an existing controller).",
+   "req": true
+  },
+  "websocket.authentication.method": {
+   "default": "jwt",
+   "desc": "Auth method: jwt / session / none.",
+   "req": true
+  },
+  "websocket.connection.read_buffer_size": {
+   "default": "1024",
+   "desc": "Read buffer size in bytes.",
+   "req": true
+  },
+  "websocket.connection.write_buffer_size": {
+   "default": "1024",
+   "desc": "Write buffer size in bytes.",
+   "req": true
+  },
+  "websocket.connection.ping_period": {
+   "default": "54",
+   "desc": "Ping period in seconds.",
+   "req": true
+  },
+  "websocket.presence.enabled": {
+   "default": "false",
+   "desc": "Track online/offline status.",
+   "req": true
+  },
+  "websocket.hub.pools[]": {
+   "default": "[]",
+   "desc": "Pool definitions: {name, key_by: connection|user_id|room_id, enabled, description}.",
+   "req": true
+  },
+  "websocket.hub.channels[]": {
+   "default": "[]",
+   "desc": "Channel definitions: {name, buffer_size, drop_on_full, enabled}.",
+   "req": true
+  },
+  "websocket.events[]": {
+   "default": "[]",
+   "desc": "Event definitions: {name, handler_type: chat_message|custom, broadcast_to, persist, requires_auth, rate_limit}.",
+   "req": true
+  },
+  "websocket.rooms.enabled": {
+   "default": "false",
+   "desc": "Room support.",
+   "req": true
+  },
+  "chat.enabled": {
+   "default": "false",
+   "desc": "Master switch.",
+   "req": true
+  },
+  "chat.storage": {
+   "default": "database",
+   "desc": "Storage backend (only database supported).",
+   "req": true
+  },
+  "chat.modes.support": {
+   "default": "false",
+   "desc": "Admin → user support chat. Requires rbac + realtime_enabled.",
+   "req": true
+  },
+  "chat.modes.user_to_user": {
+   "default": "false",
+   "desc": "User → user direct messaging.",
+   "req": true
+  },
+  "chat.realtime_enabled": {
+   "default": "false",
+   "desc": "WebSocket real-time delivery. Requires websocket.enabled.",
+   "req": true
+  },
+  "chat.typing_indicators": {
+   "default": "false",
+   "desc": "Show typing indicators.",
+   "req": true
+  },
+  "chat.models.conversation": {
+   "default": "conversations",
+   "desc": "Conversation table name.",
+   "req": true
+  },
+  "chat.models.message": {
+   "default": "messages",
+   "desc": "Message table name.",
+   "req": true
+  },
+  "chat.controller.enabled": {
+   "default": "true",
+   "desc": "REST API for conversations + messages.",
+   "req": true
+  },
+  "chat.controller.base_path": {
+   "default": "/api/chat",
+   "desc": "REST base path.",
+   "req": true
+  },
+  "chat.web_dashboard.enabled": {
+   "default": "false",
+   "desc": "Admin chat UI.",
+   "req": true
+  },
+  "imap.enabled": {
+   "default": "false",
+   "desc": "Master switch.",
+   "req": true
+  },
+  "imap.host_env": {
+   "default": "IMAP_HOST",
+   "desc": "Env var for IMAP host.",
+   "req": true
+  },
+  "imap.port_env": {
+   "default": "IMAP_PORT",
+   "desc": "Env var for IMAP port (typically 993 for SSL).",
+   "req": true
+  },
+  "imap.user_env": {
+   "default": "IMAP_EMAIL",
+   "desc": "Env var for IMAP username.",
+   "req": true
+  },
+  "imap.password_env": {
+   "default": "IMAP_PASSWORD",
+   "desc": "Env var for IMAP password.",
+   "req": true
+  },
+  "imap.use_ssl": {
+   "default": "true",
+   "desc": "Use SSL.",
+   "req": true
+  },
+  "imap.mailbox": {
+   "default": "INBOX",
+   "desc": "Mailbox to fetch from.",
+   "req": true
+  },
+  "imap.fetch_interval": {
+   "default": "5m",
+   "desc": "Fetch interval.",
+   "req": true
+  },
+  "imap.mark_as_read": {
+   "default": "true",
+   "desc": "Mark emails as read after fetching.",
+   "req": true
+  },
+  "imap.max_emails_per_fetch": {
+   "default": "50",
+   "desc": "Max emails per fetch cycle.",
+   "req": true
+  },
+  "imap.fetch_sent": {
+   "default": "true",
+   "desc": "Also fetch the Sent folder.",
+   "req": true
+  },
+  "imap.controller.enabled": {
+   "default": "false",
+   "desc": "REST API.",
+   "req": true
+  },
+  "imap.web_dashboard.enabled": {
+   "default": "false",
+   "desc": "Admin email UI.",
+   "req": true
+  },
+  "notifications.enabled": {
+   "default": "false",
+   "desc": "Master switch.",
+   "req": true
+  },
+  "notifications.model.timestamps": {
+   "default": "true",
+   "desc": "Add created_at + updated_at to the notifications table.",
+   "req": true
+  },
+  "notifications.model.soft_delete": {
+   "default": "true",
+   "desc": "Add deleted_at for soft-delete.",
+   "req": true
+  },
+  "notifications.controller.enabled": {
+   "default": "true",
+   "desc": "REST API for listing + marking-read.",
+   "req": true
+  },
+  "notifications.controller.base_path": {
+   "default": "/api/notifications",
+   "desc": "REST base path.",
+   "req": true
+  },
+  "notifications.websocket.enabled": {
+   "default": "false",
+   "desc": "Real-time delivery via websocket. Requires websocket.enabled.",
+   "req": true
+  },
+  "notifications.push.enabled": {
+   "default": "false",
+   "desc": "Push delivery via FCM. Requires fcm.enabled.",
+   "req": true
+  },
+  "cron.enabled": {
+   "default": "false",
+   "desc": "Master switch.",
+   "req": true
+  },
+  "cron.dynamic": {
+   "default": "false",
+   "desc": "DYNAMIC SWITCH — true = DB-backed (runtime-addable); false = YAML-backed (compile-time).",
+   "req": true
+  },
+  "cron.timezone": {
+   "default": "UTC",
+   "desc": "Timezone for job scheduling.",
+   "req": true
+  },
+  "cron.builtin_jobs[]": {
+   "default": "[]",
+   "desc": "Fixed-mode jobs: {name, schedule (cron syntax), handler (Go function name), enabled}.",
+   "req": true
+  },
+  "cron.jobs[]": {
+   "default": "[]",
+   "desc": "Fixed-mode jobs (alias): {name, schedule, handler, run_on_startup, enabled}.",
+   "req": true
+  },
+  "cron.controller.enabled": {
+   "default": "false",
+   "desc": "REST API for dynamic mode: list/add/delete/trigger jobs.",
+   "req": true
+  },
+  "cron.controller.base_path": {
+   "default": "/api/cron",
+   "desc": "REST base path.",
+   "req": true
+  },
+  "payment.enabled": {
+   "default": "false",
+   "desc": "Master switch.",
+   "req": true
+  },
+  "payment.gateways.stripe.enabled": {
+   "default": "false",
+   "desc": "Stripe gateway.",
+   "req": true
+  },
+  "payment.gateways.stripe.secret_key_env": {
+   "default": "STRIPE_SECRET_KEY",
+   "desc": "Env var for Stripe secret key.",
+   "req": true
+  },
+  "payment.gateways.stripe.webhook_secret_env": {
+   "default": "STRIPE_WEBHOOK_SECRET",
+   "desc": "Env var for Stripe webhook secret.",
+   "req": true
+  },
+  "payment.gateways.paypal.enabled": {
+   "default": "false",
+   "desc": "PayPal gateway.",
+   "req": true
+  },
+  "payment.gateways.paypal.client_id_env": {
+   "default": "PAYPAL_CLIENT_ID",
+   "desc": "Env var for PayPal client ID.",
+   "req": true
+  },
+  "payment.gateways.paypal.client_secret_env": {
+   "default": "PAYPAL_CLIENT_SECRET",
+   "desc": "Env var for PayPal client secret.",
+   "req": true
+  },
+  "payment.gateways.paypal.environment": {
+   "default": "sandbox",
+   "desc": "sandbox or live.",
+   "req": true
+  },
+  "payment.controller.enabled": {
+   "default": "false",
+   "desc": "REST API: POST /intent, /confirm, /refund.",
+   "req": true
+  },
+  "payment.controller.base_path": {
+   "default": "/api/payments",
+   "desc": "REST base path.",
+   "req": true
+  },
+  "queue.enabled": {
+   "default": "false",
+   "desc": "Master switch.",
+   "req": true
+  },
+  "queue.driver": {
+   "default": "memory",
+   "desc": "Driver: memory / redis / asynq.",
+   "req": true
+  },
+  "queue.workers": {
+   "default": "10",
+   "desc": "Number of worker goroutines.",
+   "req": true
+  },
+  "queue.retry_attempts": {
+   "default": "3",
+   "desc": "Retry attempts per job.",
+   "req": true
+  },
+  "queue.retry_delay": {
+   "default": "10s",
+   "desc": "Delay between retries.",
+   "req": true
+  },
+  "queue.jobs[]": {
+   "default": "[]",
+   "desc": "Job definitions: {name, handler (Go function), enabled}.",
+   "req": true
+  },
+  "queue.controller.enabled": {
+   "default": "false",
+   "desc": "REST API.",
+   "req": true
+  },
+  "queue.controller.base_path": {
+   "default": "/api/queue",
+   "desc": "REST base path.",
+   "req": true
+  },
+  "webhooks.enabled": {
+   "default": "false",
+   "desc": "Master switch.",
+   "req": true
+  },
+  "webhooks.retry_attempts": {
+   "default": "5",
+   "desc": "Retry attempts per delivery.",
+   "req": true
+  },
+  "webhooks.timeout": {
+   "default": "10s",
+   "desc": "HTTP timeout per delivery.",
+   "req": true
+  },
+  "webhooks.signing_secret_env": {
+   "default": "WEBHOOK_SIGNING_SECRET",
+   "desc": "Env var for HMAC signing secret.",
+   "req": true
+  },
+  "webhooks.delivery.storage": {
+   "default": "database",
+   "desc": "Delivery log storage: database or memory.",
+   "req": true
+  },
+  "webhooks.events[]": {
+   "default": "[]",
+   "desc": "Event definitions: {name, url, method: POST|PUT|PATCH, signing_secret_env, headers}.",
+   "req": true
+  },
+  "webhooks.controller.enabled": {
+   "default": "false",
+   "desc": "REST API for managing subscriptions.",
+   "req": true
+  },
+  "webhooks.controller.base_path": {
+   "default": "/api/webhooks",
+   "desc": "REST base path.",
+   "req": true
+  },
+  "sse.enabled": {
+   "default": "false",
+   "desc": "Master switch.",
+   "req": true
+  },
+  "sse.endpoint": {
+   "default": "/api/events/stream",
+   "desc": "SSE streaming endpoint path.",
+   "req": true
+  },
+  "sse.events[]": {
+   "default": "[]",
+   "desc": "Named SSE channels: {name, broadcast_to (pool/channel names)}.",
+   "req": true
+  },
+  "sse.controller.enabled": {
+   "default": "false",
+   "desc": "REST controller.",
+   "req": true
+  },
+  "email.enabled": {
+   "default": "false",
+   "desc": "Master switch.",
+   "req": true
+  },
+  "email.from": {
+   "default": "''",
+   "desc": "Default From address.",
+   "req": true
+  },
+  "email.provider": {
+   "default": "smtp",
+   "desc": "Provider: smtp / sendgrid / mailgun / ses.",
+   "req": true
+  },
+  "email.smtp_host_env": {
+   "default": "SMTP_HOST",
+   "desc": "Env var for SMTP host.",
+   "req": true
+  },
+  "email.smtp_port_env": {
+   "default": "SMTP_PORT",
+   "desc": "Env var for SMTP port (587 for TLS, 465 for SSL).",
+   "req": true
+  },
+  "email.smtp_user_env": {
+   "default": "SMTP_EMAIL",
+   "desc": "Env var for SMTP username.",
+   "req": true
+  },
+  "email.smtp_password_env": {
+   "default": "SMTP_EMAIL_PASSWORD",
+   "desc": "Env var for SMTP password.",
+   "req": true
+  },
+  "storage.enabled": {
+   "default": "false",
+   "desc": "Master switch.",
+   "req": true
+  },
+  "storage.provider": {
+   "default": "''",
+   "desc": "Provider: local / supabase / s3.",
+   "req": true
+  },
+  "storage.local.path": {
+   "default": "./uploads",
+   "desc": "Local filesystem path (when provider=local).",
+   "req": true
+  },
+  "storage.supabase.url_env": {
+   "default": "STORAGE_SUPABASE_URL",
+   "desc": "Supabase URL env var.",
+   "req": true
+  },
+  "storage.s3.bucket_env": {
+   "default": "S3_BUCKET",
+   "desc": "S3 bucket env var.",
+   "req": true
+  },
+  "fcm.enabled": {
+   "default": "false",
+   "desc": "Master switch.",
+   "req": true
+  },
+  "fcm.credentials_path_env": {
+   "default": "FCM_CREDENTIALS_PATH",
+   "desc": "Env var for Firebase service-account JSON path.",
+   "req": true
+  },
+  "fcm.project_id_env": {
+   "default": "FCM_PROJECT_ID",
+   "desc": "Env var for Firebase project ID.",
+   "req": true
+  },
+  "fcm.save_to_database": {
+   "default": "false",
+   "desc": "Save push delivery records to the database.",
+   "req": true
+  },
+  "fcm.admin_topic_env": {
+   "default": "admin_default_topic",
+   "desc": "Default admin topic for broadcast.",
+   "req": true
+  },
+  "fcm.controller.enabled": {
+   "default": "false",
+   "desc": "REST API for sending push.",
+   "req": true
+  },
+  "observability.enabled": {
+   "default": "false",
+   "desc": "Umbrella switch — gates all sub-modules.",
+   "req": true
+  },
+  "observability.cache.enabled": {
+   "default": "false",
+   "desc": "HTTP response cache. Fields: ttl, prefix, paths, exclude_paths, vary_by.",
+   "req": true
+  },
+  "observability.circuit_breaker.enabled": {
+   "default": "false",
+   "desc": "Per-route failure isolation. Fields: failure_threshold, half_open_requests, success_threshold, timeout, apply_to.",
+   "req": true
+  },
+  "observability.audit.enabled": {
+   "default": "false",
+   "desc": "DB-backed change tracking. Fields: log_changes, retained_days, events, redact_fields, actor_local_key.",
+   "req": true
+  },
+  "observability.idempotency.enabled": {
+   "default": "false",
+   "desc": "Deduplicate retries. Fields: header (Idempotency-Key), ttl, paths.",
+   "req": true
+  },
+  "observability.loadshed.enabled": {
+   "default": "false",
+   "desc": "Reject requests under high load. Fields: lower_threshold, upper_threshold, interval, retry_after.",
+   "req": true
+  },
+  "observability.helmet.enabled": {
+   "default": "false",
+   "desc": "Security headers. Fields: hsts_max_age, content_security_policy, cross_origin_resource_policy.",
+   "req": true
+  },
+  "observability.monitor.enabled": {
+   "default": "false",
+   "desc": "Live metrics dashboard. Fields: path, username_env, password_env.",
+   "req": true
+  },
+  "observability.metrics.enabled": {
+   "default": "false",
+   "desc": "Prometheus metrics. Fields: port, path, prefix.",
+   "req": true
+  },
+  "observability.recover.enabled": {
+   "default": "false",
+   "desc": "Panic recovery. Fields: stack_trace.",
+   "req": true
+  },
+  "observability.request_id.enabled": {
+   "default": "false",
+   "desc": "Correlation IDs. Fields: header.",
+   "req": true
+  },
+  "observability.health.enabled": {
+   "default": "false",
+   "desc": "Liveness + readiness. Fields: check_redis, path, ready_path, live_path.",
+   "req": true
+  },
+  "security.secrets_scanning": {
+   "default": "false",
+   "desc": "Secret scanning (git history + working tree).",
+   "req": true
+  },
+  "security.dependency_scanning": {
+   "default": "false",
+   "desc": "SCA (Software Composition Analysis — dependencies).",
+   "req": true
+  },
+  "security.sql_injection_tests": {
+   "default": "false",
+   "desc": "SQL injection test suite.",
+   "req": true
+  },
+  "security.scanning.enabled": {
+   "default": "false",
+   "desc": "Umbrella scanning switch.",
+   "req": true
+  },
+  "security.scanning.sca.enabled": {
+   "default": "false",
+   "desc": "SCA scan.",
+   "req": true
+  },
+  "security.scanning.sast.enabled": {
+   "default": "false",
+   "desc": "SAST scan (Go AST).",
+   "req": true
+  },
+  "security.scanning.secrets.enabled": {
+   "default": "false",
+   "desc": "Secrets scan.",
+   "req": true
+  },
+  "security.scanning.container.enabled": {
+   "default": "false",
+   "desc": "Container scan (Trivy on Docker image).",
+   "req": true
+  },
+  "security.scanning.iac.enabled": {
+   "default": "false",
+   "desc": "IaC scan (Terraform, K8s manifests).",
+   "req": true
+  },
+  "security.scanning.coverage.enabled": {
+   "default": "false",
+   "desc": "Coverage gate. Fields: minimum (%), fail_on_miss.",
+   "req": true
+  },
+  "deployment.docker.multi_stage": {
+   "default": "true",
+   "desc": "Multi-stage Dockerfile.",
+   "req": true
+  },
+  "deployment.docker.port": {
+   "default": "8080",
+   "desc": "Exposed port.",
+   "req": true
+  },
+  "deployment.kubernetes.enabled": {
+   "default": "false",
+   "desc": "K8s manifests.",
+   "req": true
+  },
+  "deployment.kubernetes.replicas": {
+   "default": "3",
+   "desc": "Number of replicas.",
+   "req": true
+  },
+  "deployment.kubernetes.service_type": {
+   "default": "ClusterIP",
+   "desc": "ClusterIP / NodePort / LoadBalancer.",
+   "req": true
+  },
+  "deployment.kubernetes.ingress.enabled": {
+   "default": "false",
+   "desc": "Ingress manifest.",
+   "req": true
+  },
+  "deployment.kubernetes.hpa.enabled": {
+   "default": "false",
+   "desc": "Horizontal Pod Autoscaler.",
+   "req": true
+  },
+  "deployment.load_balancer.type": {
+   "default": "nginx",
+   "desc": "nginx or traefik.",
+   "req": true
+  },
+  "deployment.load_balancer.tls": {
+   "default": "false",
+   "desc": "TLS termination.",
+   "req": true
+  },
+  "ci.enabled": {
+   "default": "false",
+   "desc": "Master switch.",
+   "req": true
+  },
+  "ci.provider": {
+   "default": "github",
+   "desc": "Provider: github / gitlab / circleci.",
+   "req": true
+  },
+  "ci.go_version": {
+   "default": "1.22",
+   "desc": "Go version for CI.",
+   "req": true
+  },
+  "ci.steps.lint": {
+   "default": "true",
+   "desc": "Lint step.",
+   "req": true
+  },
+  "ci.steps.test": {
+   "default": "true",
+   "desc": "Test step.",
+   "req": true
+  },
+  "ci.steps.build": {
+   "default": "true",
+   "desc": "Build step.",
+   "req": true
+  },
+  "ci.steps.docker": {
+   "default": "false",
+   "desc": "Docker build + push step.",
+   "req": true
+  },
+  "ci.steps.deploy": {
+   "default": "false",
+   "desc": "Deploy step.",
+   "req": true
+  },
+  "ci.github_actions.enabled": {
+   "default": "false",
+   "desc": "GitHub Actions workflow.",
+   "req": true
+  },
+  "ci.gitlab_ci.enabled": {
+   "default": "false",
+   "desc": "GitLab CI workflow.",
+   "req": true
+  },
+  "ci.pre_commit.enabled": {
+   "default": "false",
+   "desc": "Pre-commit hooks.",
+   "req": true
+  }
+ }
+}

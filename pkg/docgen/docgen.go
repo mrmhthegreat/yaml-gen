@@ -4,8 +4,11 @@
 package docgen
 
 import (
+	"embed"
+	"encoding/json"
 	"fmt"
 	"html"
+	"reflect"
 	"regexp"
 	"strings"
 
@@ -22,6 +25,7 @@ type Option struct {
 	Desc     string
 	Example  string
 	Children int
+	Extra    bool // accepted by the loader but absent from the example m.yaml
 }
 
 // Section is one top-level module of m.yaml.
@@ -33,29 +37,11 @@ type Section struct {
 	Snippet string
 }
 
-// Descriptions are the one-line summaries shown in the sidebar and section headers.
-// A test fails when a module has none, so new modules cannot ship undocumented.
-var Descriptions = map[string]string{
-	"project": "Module path, output folder, framework and the user model.", "session": "Cookie / session store for browser logins.",
-	"email": "SMTP sending and verification mails.", "i18n": "Translations and locale detection.",
-	"template_engine": "HTML template engine for dashboard pages.", "static_files": "Serving static assets.",
-	"server": "HTTP server limits and timeouts.", "features": "Feature toggles.", "database": "PostgreSQL connection and pool.",
-	"redis": "Redis for OTP, RBAC cache and sessions.", "swagger": "OpenAPI documentation.",
-	"share": "Layers shared between services through a separate module.", "authentication": "Email/password, OTP and social login.",
-	"middleware": "Built-in and custom middleware.", "rbac": "Roles, permissions and the admin controller.",
-	"enums": "Reusable enum types.", "structs": "Reusable JSON struct types.", "models": "Tables, fields, relations, DTOs, endpoints and dashboard pages.",
-	"imap": "Mailbox integration.", "storage": "File storage providers.", "chat": "Realtime and support chat.",
-	"fcm": "Firebase push notifications.", "notifications": "In-app and push notifications.", "websocket": "WebSocket hub.",
-	"queue": "Background jobs.", "webhooks": "Outgoing webhooks.", "sse": "Server-Sent Events.",
-	"seo": "Titles, descriptions, canonical, Open Graph, Twitter cards and JSON-LD.", "cron": "Scheduled jobs.",
-	"ci": "Generated GitHub workflows.", "security": "Hardening and rate limits.", "deployment": "Load balancer and deployment files.",
-	"observability": "Metrics, logs and traces.", "payment": "Payment providers.",
-}
-
 var (
 	durationRe = regexp.MustCompile(`^\d+(\.\d+)?(ns|us|µs|ms|s|m|h)$`)
 	markerRe   = regexp.MustCompile(`^\[(REQUIRED|OPTIONAL|COMPULSORY|C|O)\]\s*`)
 	defaultRe  = regexp.MustCompile(`\[D:\s*([^\]]*)\]`)
+	bannerRe   = regexp.MustCompile(`[─━═=_~*-]{4,}`) // decorative divider comments in m.yaml
 )
 
 // Parse reads m.yaml and returns its sections in file order.
@@ -72,7 +58,7 @@ func Parse(src []byte) ([]Section, error) {
 	var out []Section
 	for i := 0; i+1 < len(top); i += 2 {
 		k, v := top[i], top[i+1]
-		sec := Section{Name: k.Value, Desc: Descriptions[k.Value]}
+		sec := Section{Name: k.Value}
 		_, _, def, _ := splitComment(k.HeadComment + "\n" + k.LineComment + "\n" + v.LineComment)
 		sec.Default = def
 		walk(&sec, k.Value, v, 0)
@@ -150,7 +136,7 @@ func splitComment(c string) (status, desc, def, choices string) {
 	var parts []string
 	for _, ln := range strings.Split(c, "\n") {
 		ln = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(ln), "#"))
-		if ln == "" {
+		if ln == "" || bannerRe.MatchString(ln) {
 			continue
 		}
 		switch {
@@ -199,78 +185,401 @@ func snippet(lines []string, from, to int) string {
 	return strings.Join(out, "\n")
 }
 
-// RenderHTML produces the self-contained reference page.
-func RenderHTML(secs []Section) string {
-	e := html.EscapeString
-	var b strings.Builder
-	b.WriteString(pageHead)
-	b.WriteString(`<nav id="nav"><input id="q" type="search" placeholder="Search options…" aria-label="Search options">`)
-	for _, s := range secs {
-		fmt.Fprintf(&b, `<a href="#%s">%s<small>%d</small></a>`, e(s.Name), e(s.Name), len(s.Options))
+const extraCSS = `\n.choices{color:var(--muted);font-size:12px}\n.choices code{font-family:var(--mono);font-size:11.5px}\ndetails.more{margin:6px 0 18px}\ndetails.more>summary{cursor:pointer;color:var(--accent-text);font-size:12.5px;padding:4px 0}\n`
+
+//go:embed shell/head.html shell/mid.html shell/tail.html curated.json
+var assets embed.FS
+
+type curModule struct {
+	Title, Subtitle, Pre, Post string
+	Example                    *string
+}
+
+type curField struct {
+	Default, Desc string
+	Req           bool
+}
+
+type curated struct {
+	Groups []struct {
+		Label   string
+		Modules []struct{ Name, Label string }
 	}
-	b.WriteString(`</nav><main>`)
-	for _, s := range secs {
-		fmt.Fprintf(&b, `<section id="%s"><h2>%s</h2>`, e(s.Name), e(s.Name))
-		if s.Desc != "" {
-			fmt.Fprintf(&b, `<p class="d">%s</p>`, e(s.Desc))
-		}
-		if len(s.Options) == 0 {
-			b.WriteString(`</section>`)
+	Modules map[string]curModule
+	Fields  map[string]curField
+}
+
+func loadCurated() (*curated, error) {
+	raw, err := assets.ReadFile("curated.json")
+	if err != nil {
+		return nil, err
+	}
+	var c curated
+	return &c, json.Unmarshal(raw, &c)
+}
+
+// Curated returns the module names that have hand-written documentation.
+func Curated() map[string]bool {
+	c, err := loadCurated()
+	out := map[string]bool{}
+	if err != nil {
+		return out
+	}
+	for n := range c.Modules {
+		out[n] = true
+	}
+	return out
+}
+
+// Load parses m.yaml and completes every section with the options the Go config structs accept
+// but the example omits, so the reference is exhaustive and cannot list an option the loader rejects.
+func Load(src []byte, types map[string]reflect.Type) ([]Section, error) {
+	secs, err := Parse(src)
+	if err != nil {
+		return nil, err
+	}
+	for i := range secs {
+		t, ok := types[secs[i].Name]
+		if !ok {
 			continue
 		}
-		b.WriteString(`<div class="t"><table><thead><tr><th>Option</th><th>Type</th><th></th><th>Default</th><th>Description</th></tr></thead><tbody>`)
-		for _, o := range s.Options {
-			desc := e(o.Desc)
-			if o.Choices != "" {
-				desc += fmt.Sprintf(` <span class="c">Choices: %s</span>`, e(o.Choices))
-			}
-			def := o.Default
-			if def == "" {
-				def = "—"
-			}
-			fmt.Fprintf(&b, `<tr data-s="%s"><td><code>%s</code></td><td>%s</td><td><i class="%s">%s</i></td><td><code>%s</code></td><td>%s</td></tr>`,
-				e(strings.ToLower(o.Path+" "+o.Desc)), e(o.Path), e(o.Type), e(o.Status), e(o.Status), e(def), desc)
+		have := map[string]bool{}
+		for _, o := range secs[i].Options {
+			have[o.Path] = true
 		}
-		b.WriteString(`</tbody></table></div>`)
-		if s.Snippet != "" {
-			fmt.Fprintf(&b, `<details><summary>Example</summary><pre><code>%s</code></pre></details>`, e(s.Snippet))
+		prefix := secs[i].Name
+		for t.Kind() == reflect.Pointer {
+			t = t.Elem()
 		}
-		b.WriteString(`</section>`)
+		if t.Kind() == reflect.Slice {
+			prefix += "[]"
+			t = t.Elem()
+		}
+		var extra []Option
+		structOptions(prefix, t, 0, &extra)
+		for _, o := range extra {
+			if !have[o.Path] {
+				o.Extra = true
+				secs[i].Options = append(secs[i].Options, o)
+			}
+		}
 	}
-	b.WriteString(`</main></div>` + pageFoot)
+	return secs, nil
+}
+
+func yamlType(t reflect.Type) string {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.Bool:
+		return "bool"
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		if t.Name() == "Duration" {
+			return "duration"
+		}
+		return "integer"
+	case reflect.Float32, reflect.Float64:
+		return "number"
+	case reflect.String:
+		return "string"
+	case reflect.Slice:
+		e := t.Elem()
+		for e.Kind() == reflect.Pointer {
+			e = e.Elem()
+		}
+		if e.Kind() == reflect.Struct {
+			return "list of objects"
+		}
+		return "list"
+	case reflect.Map:
+		return "map"
+	case reflect.Struct:
+		return "object"
+	}
+	return "any"
+}
+
+func structOptions(prefix string, t reflect.Type, depth int, out *[]Option) {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct || depth > 6 || len(*out) > 800 {
+		return
+	}
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if !f.IsExported() {
+			continue
+		}
+		tag := f.Tag.Get("yaml")
+		parts := strings.Split(tag, ",")
+		name := parts[0]
+		if name == "-" {
+			continue
+		}
+		inline := false
+		for _, p := range parts[1:] {
+			inline = inline || p == "inline"
+		}
+		if inline {
+			structOptions(prefix, f.Type, depth+1, out)
+			continue
+		}
+		if name == "" {
+			name = strings.ToLower(f.Name)
+		}
+		path := prefix + "." + name
+		*out = append(*out, Option{Path: path, Type: yamlType(f.Type)})
+		ft := f.Type
+		for ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		switch ft.Kind() {
+		case reflect.Struct:
+			structOptions(path, ft, depth+1, out)
+		case reflect.Slice:
+			e := ft.Elem()
+			for e.Kind() == reflect.Pointer {
+				e = e.Elem()
+			}
+			if e.Kind() == reflect.Struct {
+				structOptions(path+"[]", e, depth+1, out)
+			}
+		}
+	}
+}
+
+func humanize(p string) string {
+	last := p[strings.LastIndexAny(p, ".]")+1:]
+	return strings.ReplaceAll(strings.TrimSuffix(last, "_env"), "_", " ")
+}
+
+// autoDesc writes a neutral one-liner for options whose meaning follows from a naming convention.
+// Anything it cannot say accurately stays empty and is folded under "More options".
+func autoDesc(path, typ string) string {
+	last := path[strings.LastIndexAny(path, ".]")+1:]
+	parent := ""
+	if i := strings.LastIndex(path, "."); i > 0 {
+		parent = humanize(path[:i])
+	}
+	switch {
+	case last == "enabled":
+		if parent == "" {
+			return "Turns this feature on or off."
+		}
+		return "Turns " + parent + " on or off."
+	case strings.HasSuffix(last, "_env"):
+		return "Name of the environment variable that holds the " + humanize(path) + "."
+	case last == "name" && !strings.Contains(path, "[]"):
+		return "Name of the " + parent + "."
+	case last == "route" || last == "base_path" || last == "path" || last == "endpoint":
+		return "URL path used for " + strings.TrimSpace(parent+" "+humanize(path)) + "."
+	case strings.HasSuffix(last, "_timeout") || strings.HasSuffix(last, "_ttl") || typ == "duration":
+		return "Duration for " + humanize(path) + " (for example 30s or 5 * time.Minute)."
+	case strings.HasPrefix(last, "max_"):
+		return "Upper limit for " + strings.TrimPrefix(humanize(path), "max ") + "."
+	case strings.HasPrefix(last, "min_"):
+		return "Lower limit for " + strings.TrimPrefix(humanize(path), "min ") + "."
+	}
+	return ""
+}
+
+func tableFor(rows []Option, cur *curated, required bool) string {
+	var main, more strings.Builder
+	nMain, nMore := 0, 0
+	for _, o := range rows {
+		if o.Type == "object" || o.Type == "list of objects" {
+			continue // containers: their children are listed instead
+		}
+		cf, hasCur := cur.Fields[o.Path]
+		req := o.Status == "required"
+		if hasCur {
+			req = cf.Req
+		}
+		if req != required {
+			continue
+		}
+		desc := html.EscapeString(o.Desc)
+		if hasCur && cf.Desc != "" {
+			desc = cf.Desc // hand-written HTML
+		}
+		if desc == "" {
+			desc = html.EscapeString(autoDesc(o.Path, o.Type))
+		}
+		documented := desc != ""
+		if o.Choices != "" {
+			desc += fmt.Sprintf(` <span class="choices">Choices: <code>%s</code></span>`, html.EscapeString(o.Choices))
+		}
+		if desc == "" {
+			desc = `<span class="empty">&mdash;</span>`
+		}
+		def := o.Default
+		if hasCur && cf.Default != "" {
+			def = cf.Default
+		}
+		defHTML := "&mdash;"
+		if def != "" {
+			defHTML = html.EscapeString(def)
+		}
+		badge := `<span class="badge opt">Optional</span>`
+		if req {
+			badge = `<span class="badge req">Required</span>`
+		}
+		row := fmt.Sprintf(`<tr><td class="key">%s</td><td class="default">%s</td><td>%s</td><td>%s</td></tr>`,
+			html.EscapeString(o.Path), defHTML, desc, badge)
+		if documented || hasCur {
+			main.WriteString(row)
+			nMain++
+		} else {
+			more.WriteString(row)
+			nMore++
+		}
+	}
+	const head = `<table class="fields-table"><thead><tr><th>Field</th><th>Default</th><th>Description</th><th>Required?</th></tr></thead><tbody>`
+	var b strings.Builder
+	if nMain == 0 && nMore == 0 {
+		return `<p class="empty">None.</p>`
+	}
+	if nMain > 0 {
+		b.WriteString(head + main.String() + `</tbody></table>`)
+	}
+	if nMore > 0 {
+		label := "More options"
+		if nMain == 0 {
+			label = "Options"
+		}
+		fmt.Fprintf(&b, `<details class="more"><summary>%s (%d, not described yet)</summary>%s%s</tbody></table></details>`, label, nMore, head, more.String())
+	}
 	return b.String()
 }
 
-const pageHead = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>yaml-gen Documentation</title>
-<!-- Code generated by cmd/refgen from m.yaml. DO NOT EDIT — run "make reference". -->
-<style>
-:root{--bg:#fff;--fg:#0f172a;--mut:#64748b;--ln:#e2e8f0;--card:#f8fafc;--ac:#4f46e5}
-@media(prefers-color-scheme:dark){:root{--bg:#0b1020;--fg:#e2e8f0;--mut:#94a3b8;--ln:#1e293b;--card:#111832;--ac:#818cf8}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
-header{display:flex;gap:16px;align-items:center;padding:0 20px;height:54px;border-bottom:1px solid var(--ln);position:sticky;top:0;background:var(--bg);z-index:3}
-header b{font-size:17px}header a{color:var(--mut);text-decoration:none;margin-left:auto}
-.wrap{display:grid;grid-template-columns:230px 1fr;max-width:1280px;margin:0 auto}
-#nav{position:sticky;top:54px;align-self:start;height:calc(100vh - 54px);overflow:auto;padding:14px;border-right:1px solid var(--ln)}
-#nav input{width:100%;padding:8px 10px;margin-bottom:8px;border:1px solid var(--ln);border-radius:8px;background:var(--card);color:var(--fg)}
-#nav a{display:flex;justify-content:space-between;padding:5px 8px;border-radius:6px;color:var(--fg);text-decoration:none;font-size:14px}
-#nav a:hover{background:var(--card)}#nav small{color:var(--mut)}
-main{padding:24px 28px;min-width:0}section{margin-bottom:38px;scroll-margin-top:70px}h2{margin:0 0 4px;font-size:22px}
-.d{color:var(--mut);margin:0 0 12px}.t{overflow-x:auto;border:1px solid var(--ln);border-radius:10px}
-table{border-collapse:collapse;width:100%;font-size:13.5px}th,td{padding:7px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--ln)}
-th{background:var(--card);color:var(--mut);font-weight:600}code{font:12.5px ui-monospace,Menlo,monospace}
-i{font-style:normal;font-size:11px;padding:1px 7px;border-radius:99px}i.required{background:#fee2e2;color:#b91c1c}i.optional{background:var(--card);color:var(--mut)}
-.c{color:var(--ac);font-size:12.5px}details{margin-top:10px}summary{cursor:pointer;color:var(--ac)}
-pre{background:#0b1020;color:#e2e8f0;padding:14px;border-radius:10px;overflow:auto}
-@media(max-width:800px){.wrap{grid-template-columns:1fr}#nav{position:static;height:auto;display:flex;flex-wrap:wrap;gap:4px;border:0}#nav input{flex:1 1 100%}}
-</style></head><body>
-<header><b>yaml-gen</b><span>Configuration reference</span><a href="/">&larr; Back to GUI</a></header>
-<div class="wrap">`
+// RenderHTML produces the self-contained reference page in the project's documentation design.
+func RenderHTML(secs []Section) string {
+	cur, err := loadCurated()
+	if err != nil {
+		return "docgen: " + err.Error()
+	}
+	byName := map[string]Section{}
+	for _, s := range secs {
+		byName[s.Name] = s
+	}
+	rd := func(n string) string { b, _ := assets.ReadFile("shell/" + n); return string(b) }
+	var b strings.Builder
+	b.WriteString(strings.Replace(rd("head.html"), "</style>", extraCSS+"</style>", 1))
+	placed := map[string]bool{}
+	nav := func(label string, names []struct{ Name, Label string }) {
+		fmt.Fprintf(&b, `<div class="nav-group"><div class="nav-label">%s</div>`, html.EscapeString(label))
+		for _, m := range names {
+			fmt.Fprintf(&b, `<a class="nav-item" data-module="%s" onclick="showModule('%s')">%s</a>`, m.Name, m.Name, html.EscapeString(m.Label))
+			placed[m.Name] = true
+		}
+		b.WriteString(`</div>`)
+	}
+	for _, g := range cur.Groups {
+		var present []struct{ Name, Label string }
+		for _, m := range g.Modules {
+			if _, ok := byName[m.Name]; ok {
+				present = append(present, m)
+			}
+		}
+		nav(g.Label, present)
+	}
+	var other []struct{ Name, Label string }
+	for _, s := range secs {
+		if !placed[s.Name] {
+			other = append(other, struct{ Name, Label string }{s.Name, s.Name})
+		}
+	}
+	if len(other) > 0 {
+		nav("Other", other)
+	}
+	b.WriteString(rd("mid.html"))
+	order := []string{}
+	for _, g := range cur.Groups {
+		for _, m := range g.Modules {
+			order = append(order, m.Name)
+		}
+	}
+	for _, o := range other {
+		order = append(order, o.Name)
+	}
+	for _, name := range order {
+		s, ok := byName[name]
+		if !ok {
+			continue
+		}
+		m := cur.Modules[name]
+		if m.Title == "" {
+			m.Title = name
+		}
+		ex := s.Snippet
+		exHTML := html.EscapeString(ex)
+		if m.Example != nil {
+			exHTML = *m.Example
+		}
+		fmt.Fprintf(&b, `<div class="module-docs" id="docs-%s" style="display:none"><h2>%s</h2><p class="subtitle">%s</p>`, name, m.Title, m.Subtitle)
+		fmt.Fprintf(&b, `<h3>Overview</h3>%s<h3>Required fields</h3>%s<h3>Optional fields</h3>%s%s`, m.Pre, tableFor(s.Options, cur, true), tableFor(s.Options, cur, false), m.Post)
+		fmt.Fprintf(&b, `<h3>Example YAML</h3><pre class="yaml">%s</pre></div>`, exHTML)
+	}
+	b.WriteString(rd("tail.html"))
+	return b.String()
+}
 
-const pageFoot = `<script>
-(function(){var q=document.getElementById("q");q.addEventListener("input",function(){var v=q.value.toLowerCase().trim();
-document.querySelectorAll("section").forEach(function(s){var any=false;s.querySelectorAll("tbody tr").forEach(function(r){var m=!v||r.dataset.s.indexOf(v)>-1;r.style.display=m?"":"none";if(m)any=true});
-s.style.display=any||!v||s.id.indexOf(v)>-1?"":"none"})})})();
-</script></body></html>
-`
+// SchemaOption is one option in the machine-readable schema served to the Studio wizard.
+type SchemaOption struct {
+	Path     string `json:"path"`
+	Type     string `json:"type"`
+	Default  string `json:"default,omitempty"`
+	Desc     string `json:"desc,omitempty"`
+	Choices  string `json:"choices,omitempty"`
+	Required bool   `json:"required"`
+}
+
+// SchemaSection groups the options of one module.
+type SchemaSection struct {
+	Name     string         `json:"name"`
+	Title    string         `json:"title"`
+	Subtitle string         `json:"subtitle"`
+	Options  []SchemaOption `json:"options"`
+}
+
+var tagRe = regexp.MustCompile(`<[^>]+>`)
+
+// Schema flattens the merged sections into JSON-friendly options, using the same precedence as the
+// reference tables: hand-written text, then m.yaml comments, then naming-convention descriptions.
+func Schema(secs []Section) []SchemaSection {
+	cur, err := loadCurated()
+	if err != nil {
+		return nil
+	}
+	var out []SchemaSection
+	for _, s := range secs {
+		m := cur.Modules[s.Name]
+		ss := SchemaSection{Name: s.Name, Title: m.Title, Subtitle: html.UnescapeString(tagRe.ReplaceAllString(m.Subtitle, ""))}
+		if ss.Title == "" {
+			ss.Title = s.Name
+		}
+		for _, o := range s.Options {
+			cf, has := cur.Fields[o.Path]
+			desc := o.Desc
+			if has && cf.Desc != "" {
+				desc = html.UnescapeString(tagRe.ReplaceAllString(cf.Desc, ""))
+			}
+			if desc == "" {
+				desc = autoDesc(o.Path, o.Type)
+			}
+			def := o.Default
+			if has && cf.Default != "" {
+				def = cf.Default
+			}
+			req := o.Status == "required"
+			if has {
+				req = cf.Req
+			}
+			ss.Options = append(ss.Options, SchemaOption{Path: o.Path, Type: o.Type, Default: def, Desc: strings.TrimSpace(desc), Choices: o.Choices, Required: req})
+		}
+		out = append(out, ss)
+	}
+	return out
+}

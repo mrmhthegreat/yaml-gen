@@ -21,7 +21,7 @@ func read(t *testing.T, p string) string {
 
 func sections(t *testing.T) []docgen.Section {
 	t.Helper()
-	secs, err := docgen.Parse([]byte(read(t, "../../m.yaml")))
+	secs, err := docgen.Load([]byte(read(t, "../../m.yaml")), config.SectionTypes())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,8 +47,8 @@ func TestEveryModuleIsDocumented(t *testing.T) {
 		if !have[m] {
 			t.Errorf("module %q has no section in m.yaml, so it is missing from the reference", m)
 		}
-		if docgen.Descriptions[m] == "" {
-			t.Errorf("module %q has no description in docgen.Descriptions", m)
+		if !docgen.Curated()[m] {
+			t.Errorf("module %q has no entry in pkg/docgen/curated.json (title, subtitle, overview)", m)
 		}
 	}
 }

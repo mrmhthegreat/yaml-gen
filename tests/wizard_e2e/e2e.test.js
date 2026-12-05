@@ -56,12 +56,73 @@ const issues0 = (s) => s.ev("issues.errors.length");
   await sleep(700);
   ok(/framework: fiber/.test(s.w.localStorage.getItem("yamlgen.draft") || "") && /acme\/shop/.test(s.w.localStorage.getItem("yamlgen.draft")), "draft is autosaved to the browser");
 
+  s.btn("More project options").click(); await sleep(100);
+  ok(!!s.d.querySelector(".dp") && /Project options/.test(s.d.querySelector(".dp").textContent), "'More project options…' opens the project settings drawer");
+  s.btn("Done").click(); await sleep(100);
+
   // ---- FEATURES ----
   s.btn("Continue").click(); await sleep(150);
   ok(s.ev("step") === "features" && s.$$(".fe").length >= 8, "features step lists " + s.$$(".fe").length + " toggles");
   s.btn("API only").click(); await sleep(150);
   const onKeys = s.ev("featureKeys().filter(k=>cfg[k].enabled).join(',')");
   ok(onKeys.split(",").sort().join() === "authentication,swagger", "preset 'API only' enables exactly authentication + swagger: " + onKeys);
+  // ---- SETTINGS DRAWER ----
+  ok(s.ev("Object.keys(secs).length") >= 30 && s.ev("Object.keys(sch).length") > 500, "option schema loaded from the server (" + s.ev("Object.keys(sch).length") + " options)");
+  const card = s.$$(".fe").find((c) => c.querySelector("h3").textContent === "swagger");
+  const sb = card && [...card.querySelectorAll("button")].find((b) => b.textContent === "Settings…");
+  ok(!!sb, "an enabled feature has a 'Settings…' button; disabled ones do not");
+  sb.click(); await sleep(100);
+  const dp = () => s.d.querySelector(".dp");
+  ok(!!dp() && dp().getAttribute("role") === "dialog" && /Swagger/i.test(dp().textContent), "Settings opens an accessible drawer titled by the feature");
+  const rowsN = s.d.querySelectorAll(".dp .rw").length;
+  ok(rowsN >= 3, "the drawer lists the feature's real options (" + rowsN + " rows)");
+  const textRow = [...s.d.querySelectorAll(".dp .rw")].find((r) => r.querySelector("input[type=text]"));
+  const ti = textRow.querySelector("input[type=text]"); ti.value = "Acme API 9000"; ti.dispatchEvent(new s.w.Event("input"));
+  ok(s.ev("dump()").includes("Acme API 9000"), "editing a text option updates the config");
+  const sq = s.d.querySelector(".dp input[type=search]"); sq.value = "zzzzqq"; sq.dispatchEvent(new s.w.Event("input"));
+  ok([...s.d.querySelectorAll(".dp .rw")].every((r) => r.style.display === "none"), "search hides non-matching options");
+  sq.value = ""; sq.dispatchEvent(new s.w.Event("input"));
+  ok([...s.d.querySelectorAll(".dp .rw")].every((r) => r.style.display !== "none"), "clearing the search shows them again");
+  s.d.dispatchEvent(new s.w.KeyboardEvent("keydown", { key: "Escape" })); await sleep(100);
+  ok(!dp(), "Escape closes the drawer");
+
+  s.ev("openSettings('database')"); await sleep(100);
+  const drv = [...s.d.querySelectorAll(".dp select")].find((x) => [...x.options].some((o) => o.value === "postgres"));
+  ok(!!drv, "an option with fixed choices renders as a dropdown");
+  drv.value = "mysql"; drv.dispatchEvent(new s.w.Event("change"));
+  ok(s.ev("cfg.database.driver") === "mysql", "choosing a value updates the config");
+  drv.value = "postgres"; drv.dispatchEvent(new s.w.Event("change"));
+  ok(!!s.d.querySelector(".dp .tag.req"), "required options are marked 'required'");
+  ok(!!s.d.querySelector(".dp .rw small"), "options show their help text");
+  const numIn = s.d.querySelector(".dp input[type=number]");
+  ok(!!numIn, "numeric options (e.g. connection pool size) use number inputs");
+  numIn.value = "42"; numIn.dispatchEvent(new s.w.Event("input"));
+  ok(s.ev("Object.values(cfg.database).includes(42)"), "number inputs store real numbers, not strings");
+  s.btn("Done").click(); await sleep(100);
+
+  const addKey = s.ev("Object.keys(cfg).find(k=>cfg[k]&&typeof cfg[k]==='object'&&!Array.isArray(cfg[k])&&k!=='project'&&Object.values(sch).some(o=>parent(o.path)===k&&!(base(o.path) in cfg[k])&&o.type!=='object'&&o.type!=='list of objects'))");
+  s.ev(`openSettings('${addKey}')`); await sleep(100);
+  const addSel = [...s.d.querySelectorAll(".dp select")].find((x) => /Add an option/.test(x.options[0].textContent));
+  const keysBefore = s.ev(`Object.keys(cfg['${addKey}'])`);
+  addSel.value = addSel.options[1].value; addSel.dispatchEvent(new s.w.Event("change")); await sleep(100);
+  const added = s.ev(`Object.keys(cfg['${addKey}'])`).find((k) => !keysBefore.includes(k));
+  ok(!!added, `'+ Add an option' adds an option the example did not include: ${addKey}.${added}`);
+  const rmBtn = s.d.querySelector(`.dp button[aria-label="Remove ${added}"]`);
+  if (rmBtn) { rmBtn.click(); await sleep(100); }
+  ok(!s.ev(`'${added}' in cfg['${addKey}']`), "removing an optional option deletes it again");
+  s.btn("Done").click(); await sleep(100);
+
+  const arrKey = s.ev("Object.keys(cfg).find(k=>Array.isArray(cfg[k])&&k!=='models')");
+  if (arrKey) {
+    s.ev(`openSettings('${arrKey}')`); await sleep(100);
+    const n0 = s.ev(`cfg['${arrKey}'].length`);
+    s.btn("+ Add item").click(); await sleep(100);
+    ok(s.ev(`cfg['${arrKey}'].length`) === n0 + 1, `lists of objects get a repeater: added an item to '${arrKey}'`);
+    const rm = [...s.d.querySelectorAll('.dp button[aria-label="Remove item"]')].pop(); rm.click(); await sleep(100);
+    ok(s.ev(`cfg['${arrKey}'].length`) === n0, "and removed it again");
+    s.btn("Done").click(); await sleep(100);
+  }
+
   const q = s.d.querySelector('input[type=search]'); q.value = "payment"; q.dispatchEvent(new s.w.Event("input"));
   ok(s.$$(".fe").length === 1, "search narrows the list to the matching feature");
   q.value = ""; q.dispatchEvent(new s.w.Event("input"));
@@ -89,6 +150,12 @@ const issues0 = (s) => s.ev("issues.errors.length");
   ok(s.ev("cfg.models[cur].web_dashboard && cfg.models[cur].web_dashboard.enabled") === true, "toggle 'Admin dashboard pages' sets web_dashboard.enabled");
   s.btn("+ Add field").click(); await sleep(100);
   ok(s.$$("table tr").length - 1 === 7, "add field row");
+  s.btn("Model options").click(); await sleep(100);
+  ok(/Model Product/.test((dp() || { textContent: "" }).textContent) && s.d.querySelectorAll(".dp .rw").length >= 3, "'Model options…' opens the model's settings (" + s.d.querySelectorAll(".dp .rw").length + " options)");
+  s.btn("Done").click(); await sleep(100);
+  s.d.querySelector('button[aria-label="Field options"]').click(); await sleep(100);
+  ok(/Field ID/.test((dp() || { textContent: "" }).textContent) && s.d.querySelectorAll(".dp .rw").length >= 2, "a field's ⋯ button opens that field's settings");
+  s.btn("Done").click(); await sleep(100);
 
   // ---- REVIEW ----
   s.btn("Continue").click(); await sleep(1500);
