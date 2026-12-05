@@ -522,6 +522,7 @@ func RenderHTML(secs []Section) string {
 		fmt.Fprintf(&b, `<h3>Overview</h3>%s<h3>Required fields</h3>%s<h3>Optional fields</h3>%s%s`, m.Pre, tableFor(s.Options, cur, true), tableFor(s.Options, cur, false), m.Post)
 		fmt.Fprintf(&b, `<h3>Example YAML</h3><pre class="yaml">%s</pre></div>`, exHTML)
 	}
+	b.WriteString("</div>") // closes #content; tail.html closes the .wrap that contains sidebar and content
 	b.WriteString(rd("tail.html"))
 	return b.String()
 }
