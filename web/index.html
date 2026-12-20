@@ -1,217 +1,29 @@
 <!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>yaml-gen Studio</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚙️</text></svg>">
-<style>
-:root{--bg:#f5f6fa;--pn:#fff;--fg:#0f172a;--mut:#64748b;--ln:#e2e8f0;--ac:#4f46e5;--ac2:#0ea5e9;--ok:#16a34a;--er:#dc2626;--wn:#d97706;--sh:0 1px 2px rgba(15,23,42,.06),0 8px 24px rgba(15,23,42,.06)}
-@media(prefers-color-scheme:dark){:root{--bg:#0b1020;--pn:#121a33;--fg:#e2e8f0;--mut:#94a3b8;--ln:#1f2a48;--ac:#818cf8;--ac2:#38bdf8;--sh:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3)}}
-:root[data-t=light]{--bg:#f5f6fa;--pn:#fff;--fg:#0f172a;--mut:#64748b;--ln:#e2e8f0;--ac:#4f46e5;--ac2:#0ea5e9}
-:root[data-t=dark]{--bg:#0b1020;--pn:#121a33;--fg:#e2e8f0;--mut:#94a3b8;--ln:#1f2a48;--ac:#818cf8;--ac2:#38bdf8}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh;display:flex;flex-direction:column}
-:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
-header{display:flex;align-items:center;gap:12px;padding:0 20px;height:58px;background:var(--pn);border-bottom:1px solid var(--ln)}
-.logo{font-weight:800;letter-spacing:-.02em}.logo b{color:var(--ac)}header .sp{flex:1}
-.chip{padding:3px 11px;border-radius:99px;font-size:12.5px;font-weight:600;border:1px solid var(--ln);color:var(--mut)}
-.chip.ok{color:var(--ok);border-color:var(--ok)}.chip.er{color:var(--er);border-color:var(--er)}.chip.wn{color:var(--wn);border-color:var(--wn)}
-.ib{all:unset;cursor:pointer;padding:6px 9px;border-radius:8px;color:var(--mut)}.ib:hover{background:var(--bg)}
-.app{flex:1;display:grid;grid-template-columns:250px minmax(0,1fr);max-width:1240px;width:100%;margin:0 auto;padding:22px 20px;gap:22px}
-#rail{align-self:start;position:sticky;top:20px;display:flex;flex-direction:column;gap:4px}
-.st{all:unset;cursor:pointer;display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:12px;color:var(--mut)}
-.st i{font-style:normal;flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;background:var(--ln);color:var(--mut)}
-.st small{display:block;font-size:12px;opacity:.85}.st b{font-weight:600;color:var(--fg)}
-.st.on{background:var(--pn);box-shadow:var(--sh)}.st.on i{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff}
-.st.done i{background:var(--ok);color:#fff}.st.bad i{background:var(--er);color:#fff}.st[disabled]{opacity:.45;cursor:not-allowed}
-.card{background:var(--pn);border:1px solid var(--ln);border-radius:16px;box-shadow:var(--sh);padding:26px}
-h1{margin:0 0 4px;font-size:25px;letter-spacing:-.02em}.sub{color:var(--mut);margin:0 0 22px}h3{margin:0 0 4px;font-size:15px}
-.bar{position:sticky;bottom:0;display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:18px;padding:12px 16px;background:var(--pn);border:1px solid var(--ln);border-radius:14px;box-shadow:var(--sh)}
-.btn{cursor:pointer;padding:9px 18px;border-radius:10px;border:1px solid var(--ln);background:var(--pn);color:var(--fg);font:inherit;font-weight:600}
-.btn.p{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff;border:0}.btn:disabled{opacity:.5;cursor:not-allowed}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
-.opt{all:unset;cursor:pointer;display:block;border:2px solid var(--ln);border-radius:14px;padding:16px;background:var(--pn)}
-.opt:hover{border-color:var(--ac)}.opt.on{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 8%,var(--pn))}.opt p{margin:4px 0 0;color:var(--mut);font-size:13.5px}
-.tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:99px;background:color-mix(in srgb,var(--ac) 15%,transparent);color:var(--ac);margin-left:6px}
-label.f{display:block;font-size:13px;color:var(--mut);margin:0 0 4px}
-input[type=text],input[type=search],select,textarea{width:100%;padding:9px 11px;border:1px solid var(--ln);border-radius:9px;background:var(--bg);color:var(--fg);font:inherit}
-textarea{font:13px/1.5 ui-monospace,Menlo,monospace;min-height:50vh}
-.fe{display:flex;gap:12px;align-items:flex-start}.fe p{margin:2px 0 0;color:var(--mut);font-size:13px}
-.sw{position:relative;width:40px;height:22px;flex:none;margin-top:2px}.sw input{opacity:0;position:absolute;inset:0;margin:0;cursor:pointer;z-index:1}
-.sw span{position:absolute;inset:0;background:var(--ln);border-radius:99px;transition:.15s}.sw span:before{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;background:#fff;border-radius:50%;transition:.15s}
-.sw input:checked+span{background:var(--ac)}.sw input:checked+span:before{transform:translateX(18px)}.sw input:focus-visible+span{outline:2px solid var(--ac);outline-offset:2px}
-.pills{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}.pill{all:unset;cursor:pointer;padding:5px 13px;border-radius:99px;border:1px solid var(--ln);font-size:13px;color:var(--mut)}.pill.on{background:var(--ac);color:#fff;border-color:var(--ac)}
-.need{font-size:12px;color:var(--wn);margin-top:4px}.need a{color:var(--ac);cursor:pointer;font-weight:600}
-.two{display:grid;grid-template-columns:210px 1fr;gap:16px}.list button{all:unset;cursor:pointer;display:block;width:100%;padding:8px 10px;border-radius:8px;box-sizing:border-box}.list button.on{background:color-mix(in srgb,var(--ac) 14%,transparent);font-weight:600}
-table{width:100%;border-collapse:collapse}td,th{padding:4px 5px;text-align:left;font-size:13px}th{color:var(--mut);font-weight:600}td input[type=checkbox]{width:auto}
-.iss{margin:6px 0;padding:9px 13px;border-radius:10px;border-left:4px solid;background:var(--bg);font-size:13.5px;display:flex;gap:10px;justify-content:space-between;align-items:center}.iss.er{border-color:var(--er)}.iss.wn{border-color:var(--wn)}.iss code{color:var(--mut);font-size:12px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}.tile{padding:14px;border-radius:12px;background:var(--bg)}.tile b{display:block;font-size:24px}.tile span{color:var(--mut);font-size:13px}
-pre{background:#0b1020;color:#e2e8f0;padding:14px;border-radius:10px;overflow:auto;font:12.5px/1.5 ui-monospace,Menlo,monospace;max-height:46vh;margin:0}
-.files{max-height:46vh;overflow:auto;font:13px ui-monospace,Menlo,monospace}.files div{padding:3px 8px;cursor:pointer;border-radius:6px}.files div:hover,.files div.on{background:color-mix(in srgb,var(--ac) 14%,transparent)}
-.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.mt{margin-top:16px}.err{color:var(--er);font-size:12.5px}
-.spin{width:18px;height:18px;border:3px solid var(--ln);border-top-color:var(--ac);border-radius:50%;animation:r .8s linear infinite}@keyframes r{to{transform:rotate(360deg)}}
-.dr{position:fixed;inset:0;z-index:50;display:flex;justify-content:flex-end;background:rgba(15,23,42,.5)}
-.dp{width:min(640px,100%);height:100%;background:var(--pn);display:flex;flex-direction:column;box-shadow:var(--sh)}
-.dh{padding:18px 22px 12px;border-bottom:1px solid var(--ln)}.db{flex:1;overflow:auto;padding:8px 22px 20px}.df{padding:12px 22px;border-top:1px solid var(--ln);display:flex;justify-content:space-between;align-items:center;gap:8px}
-.rw{padding:11px 0;border-bottom:1px solid var(--ln)}.rh{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}.rw small{display:block;color:var(--mut);font-size:12.5px;margin-top:4px}
-details.g{border:1px solid var(--ln);border-radius:12px;margin:10px 0;padding:0 14px}details.g>summary{cursor:pointer;padding:10px 0;font-weight:600;display:flex;justify-content:space-between;align-items:center}
-.mono{font-family:ui-monospace,Menlo,monospace;font-size:13px}.req{background:#fee2e2!important;color:#b91c1c!important}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-@media(max-width:900px){.app{grid-template-columns:1fr;padding:12px}#rail{position:static;flex-direction:row;overflow:auto}.st small,.st b{display:none}.st.on b{display:block}.two{grid-template-columns:1fr}.card{padding:16px}}
-</style></head><body>
-<header><div class="logo">yaml<b>-gen</b> Studio</div><span class="chip" id="proj"></span><div class="sp"></div>
-<span class="chip" id="status" role="status" aria-live="polite">loading…</span><span class="chip" id="saved" style="display:none">draft saved</span>
-<a class="ib" href="/docs" title="Configuration reference">Reference</a><button class="ib" id="theme" title="Toggle theme" aria-label="Toggle theme">◐</button><button class="ib" id="key" title="API key" aria-label="Set API key">🔑</button></header>
-<div class="app"><nav id="rail" aria-label="Steps"></nav><main id="main"></main></div>
-<script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
-<script>
-"use strict";
-const STEPS=[["start","Start","Pick a starting point"],["project","Project","Framework and names"],["features","Features","Turn capabilities on"],["models","Models","Tables and fields"],["review","Review","Check before generating"],["generate","Generate","Download your project"]];
-const FRAMEWORKS=[["fiber","Fiber v3","Fast, Express-style. Full dashboard support.","recommended"],["gin","Gin","Popular and batteries-included."],["chi","Chi","Lightweight, standard net/http."]];
-const CATS={Access:["authentication","rbac","session","middleware"],Realtime:["websocket","sse","chat","notifications","fcm"],Data:["database","redis","storage","imap","email","i18n"],Operations:["queue","cron","webhooks","observability","security","deployment","ci","swagger"],Business:["payment"],Web:["seo","template_engine","static_files","features"]};
-const PRESETS={"API only":["authentication","swagger"],"SaaS starter":["authentication","rbac","email","queue","payment","swagger","seo","template_engine","static_files","observability"],"Realtime app":["authentication","websocket","sse","chat","notifications","redis"],"Everything":null};
-const TYPES=["string","*string","int","int64","*int64","float64","bool","time.Time","*time.Time","[]string","[]int64","jsonb","uuid"];
-const MODEL_TPL={"Blank":["ID"],"Blog post":["ID","Title:string","Slug:string:u","Content:string","Published:bool","PublishedAt:*time.Time"],"Product":["ID","Name:string","Sku:string:u","Price:float64","Stock:int","Active:bool"],"Customer":["ID","Name:string","Email:string:u","Phone:*string"]};
-let cfg=null,mods={},step="start",stepsSeen=new Set(["start"]),issues={errors:[],warnings:[]},cur=0,cat="All",q="",session=null,sel="",busy=false,vt=null,st=null,known=false;
-const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const api=(u,o={})=>{o.headers=Object.assign({},o.headers);const k=localStorage.getItem("apiKey");if(k)o.headers["X-API-Key"]=k;return fetch(u,o)};
-let secs={},sch={};const jsonTouched=new WeakSet();
-const dump=()=>jsyaml.dump(cfg,{lineWidth:-1,noRefs:true}),idx=()=>STEPS.findIndex(s=>s[0]===step);
-function h(tag,a,...kids){const e=document.createElement(tag);for(const k in a||{}){const v=a[k];if(k==="class")e.className=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(v===true)e.setAttribute(k,"");else if(v!==false&&v!=null)e.setAttribute(k,v)}for(const c of kids.flat(Infinity))if(c!=null)e.append(c.nodeType?c:document.createTextNode(c));return e}
-const snake=s=>s.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
-function setStatus(c,t){const s=$("#status");s.className="chip "+c;s.textContent=t}
-function load(text){cfg=jsyaml.load(text);if(!cfg||typeof cfg!=="object")throw new Error("The file is empty");cfg.project=cfg.project||{};cfg.models=cfg.models||[];cur=0;session=null;known=true;changed();}
-function changed(){clearTimeout(vt);vt=setTimeout(validate,350);clearTimeout(st);st=setTimeout(()=>{try{localStorage.setItem("yamlgen.draft",dump());const s=$("#saved");s.style.display="";setTimeout(()=>s.style.display="none",1200)}catch(e){}},600);$("#proj").textContent=cfg&&cfg.project.module?cfg.project.module:"";}
-async function validate(){try{const r=await api("/api/validate",{method:"POST",body:JSON.stringify({yaml:dump()})});if(r.status===401){setStatus("er","API key needed (🔑)");return}
-  const j=await r.json();issues={errors:j.errors||[],warnings:j.warnings||[]};const e=issues.errors.length,w=issues.warnings.length;
-  setStatus(e?"er":w?"wn":"ok",e?`${e} problem${e>1?"s":""}`:w?`valid · ${w} warning${w>1?"s":""}`:"valid ✓");paintIssues();rail()}catch(x){setStatus("er","server unreachable")}}
-function stepOf(p){p=p||"";if(p.startsWith("project"))return"project";if(p.startsWith("models")||p.startsWith("enums")||p.startsWith("structs"))return"models";return"features"}
-function rail(){$("#rail").replaceChildren(...STEPS.map((s,i)=>{const bad=issues.errors.some(e=>stepOf(e.path)===s[0])&&stepsSeen.has(s[0]);const done=stepsSeen.has(s[0])&&i<idx()&&!bad;
-  return h("button",{class:"st"+(s[0]===step?" on":"")+(done?" done":"")+(bad?" bad":""),disabled:!known&&i>0,"aria-current":s[0]===step?"step":null,onclick:()=>go(s[0])},h("i",{},bad?"!":done?"✓":i+1),h("span",{},h("b",{},s[1]),h("small",{},s[2])))}))}
-function go(s){step=s;stepsSeen.add(s);render();window.scrollTo(0,0)}
-function render(){rail();const m=$("#main");m.replaceChildren();if(!cfg&&step!=="start"){step="start"}({start:pStart,project:pProject,features:pFeatures,models:pModels,review:pReview,generate:pGenerate})[step](m);$("#proj").textContent=cfg&&cfg.project.module||""}
-function frame(m,title,sub,body,opts={}){const i=idx(),last=i===STEPS.length-1;
-  const next=h("button",{class:"btn p",disabled:opts.noNext||last,onclick:()=>go(STEPS[i+1][0])},i===STEPS.length-2?"Continue to generate →":"Continue →");
-  m.append(h("div",{class:"card"},h("h1",{},title),h("p",{class:"sub"},sub),body),i>0?h("div",{class:"bar"},h("button",{class:"btn",onclick:()=>go(STEPS[i-1][0])},"← Back"),h("span",{class:"sub",style:"margin:0"},opts.hint||""),last?h("span"):next):null)}
-
-async function loadSchema(){try{const r=await api("/api/schema");if(!r.ok)return;(await r.json()).sections.forEach(x=>{secs[x.name]=x;x.options.forEach(o=>sch[o.path]=o)})}catch(e){}}
-const base=p=>p.slice(p.lastIndexOf(".")+1),parent=p=>p.slice(0,p.lastIndexOf("."));
-const lab=k=>{const e=k.endsWith("_env"),t=k.replace(/_env$/,"").replace(/_/g," ");return t.charAt(0).toUpperCase()+t.slice(1)+(e?" (env var)":"")};
-const blank=v=>Array.isArray(v)?[]:v&&typeof v==="object"?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,blank(x)])):typeof v==="boolean"?false:typeof v==="number"?0:"";
-const defaultFor=o=>o.type==="bool"?o.default==="true":(o.type==="integer"||o.type==="number")?(o.default!==""&&!isNaN(o.default)?Number(o.default):0):({list:[],"list of objects":[],object:{},map:{}})[o.type]??"";
-const helpOf=o=>o&&(o.desc||o.choices)?h("small",{},o.desc||"",o.choices?h("span",{class:"tag"},"Choices: "+o.choices):null):null;
-const search=(k,o)=>(k+" "+(o&&o.desc||"")).toLowerCase();
-function editor(obj,path,skip=[]){const box=h("div",{class:"ed"});
-  const draw=()=>{const rows=Object.keys(obj).filter(k=>!skip.includes(k)).map(k=>editRow(obj,k,path+"."+k,draw));
-    const missing=Object.values(sch).filter(o=>parent(o.path)===path&&!(base(o.path) in obj)&&!skip.includes(base(o.path)));
-    if(missing.length){const sel=h("select",{"aria-label":"Add option",onchange:e=>{const o=sch[e.target.value];if(!o)return;obj[base(o.path)]=defaultFor(o);changed();draw()}},h("option",{value:""},`+ Add an option (${missing.length} more)…`),...missing.map(o=>h("option",{value:o.path},base(o.path)+(o.required?" *":"")+(o.desc?" — "+o.desc.slice(0,50):""))));rows.push(h("div",{class:"rw","data-s":""},sel))}
-    if(!rows.length)rows.push(h("p",{class:"sub","data-s":""},"Nothing to configure here."));box.replaceChildren(...rows)};draw();return box}
-function editRow(obj,k,path,redraw){const o=sch[path],v=obj[k],ds=search(k,o);
-  const del=o&&o.required?null:h("button",{class:"ib","aria-label":"Remove "+k,title:"Remove this option",onclick:e=>{e.preventDefault();delete obj[k];changed();redraw()}},"✕");
-  const head=()=>h("div",{class:"rh"},h("label",{class:"f",style:"margin:0;color:var(--fg);font-weight:600"},lab(k),o&&o.required?h("span",{class:"tag req"},"required"):null),del);
-  const mk=inp=>h("div",{class:"rw","data-s":ds},head(),inp,helpOf(o));
-  if(Array.isArray(v)&&(v.some(x=>x&&typeof x==="object")||(o&&o.type==="list of objects")))return h("div",{class:"rw","data-s":ds},head(),repeater(v,path),helpOf(o));
-  if(Array.isArray(v)){const i=h("input",{type:"text",value:v.join(", "),placeholder:"comma, separated"});i.addEventListener("input",()=>{obj[k]=i.value.split(",").map(x=>x.trim()).filter(Boolean);changed()});return mk(i)}
-  if(v&&typeof v==="object")return h("details",{class:"g","data-s":ds,open:true},h("summary",{},lab(k),del),helpOf(o),editor(v,path));
-  if(typeof v==="boolean"){const c=h("input",{type:"checkbox",checked:v,"aria-label":k});c.addEventListener("change",()=>{obj[k]=c.checked;changed()});return mk(h("label",{class:"sw"},c,h("span")))}
-  if(o&&o.choices){const opts=o.choices.split(/\s*[,|]\s*/).filter(Boolean),all=[...new Set(["",...opts,...(v!=null&&v!==""?[String(v)]:[])])];
-    const sl=h("select",{},...all.map(x=>h("option",{value:x,selected:String(v??"")===x},x||"—")));sl.addEventListener("change",()=>{obj[k]=sl.value;changed()});return mk(sl)}
-  const num=typeof v==="number"||(o&&(o.type==="integer"||o.type==="number")&&(v===""||v==null));
-  const i=h("input",{type:num?"number":"text",value:v??"",placeholder:o&&o.default?"default: "+o.default:"",class:k.endsWith("_env")?"mono":""});
-  i.addEventListener("input",()=>{obj[k]=num?(i.value===""?0:Number(i.value)):i.value;changed()});return mk(i)}
-function repeater(arr,path){const box=h("div"),draw=()=>{
-  box.replaceChildren(...arr.map((it,i)=>{const isO=it&&typeof it==="object",t=isO?(it.name||it.code||it.path||it.key||Object.values(it).find(x=>typeof x==="string"&&x)||"item "+(i+1)):String(it);
-    const rm=h("button",{class:"ib","aria-label":"Remove item",onclick:e=>{e.preventDefault();arr.splice(i,1);changed();draw()}},"✕");
-    return h("details",{class:"g","data-s":String(t).toLowerCase(),open:arr.length<4},h("summary",{},String(t),rm),isO?editor(it,path+"[]"):(()=>{const x=h("input",{type:"text",value:it});x.addEventListener("input",()=>{arr[i]=x.value;changed()});return x})())}),
-    h("button",{class:"btn","data-s":"",style:"margin-top:8px",onclick:()=>{const tpl=arr.find(x=>x&&typeof x==="object");arr.push(tpl?blank(tpl):{});changed();draw()}},"+ Add item"))};draw();return box}
-function drawer(title,sub,build){const prev=document.activeElement;
-  const close=()=>{ov.remove();document.removeEventListener("keydown",esc);prev&&prev.focus&&prev.focus();render()},esc=e=>{if(e.key==="Escape")close()};
-  const q=h("input",{type:"search",placeholder:"Search settings…","aria-label":"Search settings"}),body=h("div",{class:"db"},build());
-  q.addEventListener("input",()=>{const v=q.value.toLowerCase().trim();body.querySelectorAll(".rw").forEach(r=>r.style.display=!v||(r.dataset.s||"").includes(v)?"":"none");
-    [...body.querySelectorAll("details.g")].reverse().forEach(d=>{const self=(d.dataset.s||"").includes(v);if(v&&self)d.querySelectorAll(".rw").forEach(r=>r.style.display="");
-      const any=!v||self||[...d.querySelectorAll(".rw")].some(r=>r.style.display!=="none");d.style.display=any?"":"none";if(v&&any)d.open=true})});
-  const ov=h("div",{class:"dr",onclick:e=>{if(e.target===ov)close()}},h("div",{class:"dp",role:"dialog","aria-modal":"true","aria-label":title},
-    h("div",{class:"dh"},h("div",{class:"row",style:"justify-content:space-between;flex-wrap:nowrap"},h("h1",{style:"font-size:20px;margin:0"},title),h("button",{class:"ib","aria-label":"Close",onclick:close},"✕")),h("p",{class:"sub",style:"margin:4px 0 10px"},sub||""),q),
-    body,h("div",{class:"df"},h("span",{class:"sub",style:"margin:0"},"Changes apply immediately."),h("button",{class:"btn p",onclick:close},"Done"))));
-  document.body.append(ov);document.addEventListener("keydown",esc);q.focus()}
-const openSettings=k=>drawer((secs[k]&&secs[k].title)||lab(k),secs[k]&&secs[k].subtitle,()=>Array.isArray(cfg[k])?repeater(cfg[k],k):editor(cfg[k],k,["enabled"]));
-function pStart(m){const draft=localStorage.getItem("yamlgen.draft");const msg=h("p",{class:"err"});
-  const use=async()=>{try{const r=await api("/api/example");if(r.status===401){msg.textContent="API key needed — click 🔑 in the top bar.";return}if(!r.ok)throw new Error("no example m.yaml found next to the server");load(await r.text());go("project")}catch(e){msg.textContent=e.message}};
-  const imp=async t=>{try{load(t);go("project")}catch(e){msg.textContent="Could not read that YAML: "+e.message}};
-  const file=h("input",{type:"file",accept:".yaml,.yml",style:"display:none",onchange:async e=>imp(await e.target.files[0].text())});
-  const paste=h("textarea",{placeholder:"Paste m.yaml here…",style:"min-height:120px;display:none"});
-  const drop=h("div",{class:"opt",ondragover:e=>e.preventDefault(),ondrop:async e=>{e.preventDefault();imp(await e.dataTransfer.files[0].text())}},h("h3",{},"Import your m.yaml"),h("p",{},"Drop a file here, choose one, or paste the text."),
-    h("div",{class:"row mt"},h("button",{class:"btn",onclick:()=>file.click()},"Choose file…"),h("button",{class:"btn",onclick:()=>{paste.style.display=paste.style.display?"":"none"}},"Paste text"),file),paste,
-    h("button",{class:"btn p mt",style:"display:block",onclick:()=>paste.value&&imp(paste.value)},"Use pasted YAML"));
-  const body=h("div",{},h("div",{class:"grid"},
-    h("button",{class:"opt",onclick:use},h("h3",{},"Start from the example",h("span",{class:"tag"},"recommended")),h("p",{},"A complete, valid configuration with models and features you can switch on or off.")),
-    draft?h("button",{class:"opt",onclick:()=>imp(draft)},h("h3",{},"Resume your draft"),h("p",{},"Pick up where you left off — your last changes were saved in this browser.")):null,drop),msg);
-  m.append(h("div",{class:"card"},h("h1",{},"Build your backend, step by step"),h("p",{class:"sub"},"Six short steps: choose a framework, switch on features, describe your data, then download a complete Go project."),body))}
-function pProject(m){const p=cfg.project;const fw=h("div",{class:"grid"},...FRAMEWORKS.map(f=>h("button",{class:"opt"+(p.framework===f[0]?" on":""),"aria-pressed":String(p.framework===f[0]),onclick:()=>{p.framework=f[0];changed();render()}},h("h3",{},f[1],f[3]?h("span",{class:"tag"},f[3]):null),h("p",{},f[2]))));
-  const fld=(l,k,ph,hint)=>{const i=h("input",{type:"text",value:p[k]??"",placeholder:ph||""});const e=h("div",{class:"err"});i.addEventListener("input",()=>{p[k]=i.value;e.textContent=hint&&i.value&&!hint[0].test(i.value)?hint[1]:"";changed()});return h("div",{},h("label",{class:"f"},l),i,e)};
-  frame(m,"Project","These names end up in your go.mod and folder layout.",h("div",{},h("label",{class:"f"},"Framework"),fw,
-    h("div",{class:"grid mt"},fld("Go module path","module","github.com/you/app",[/^[\w.-]+(\/[\w.-]+)+$/,"Use a path like github.com/you/app"]),fld("Output folder","dir","generated"),fld("User model name","user_model_name","User"),fld("User repository name","repository_name","UserRepository")),h("button",{class:"btn mt",onclick:()=>drawer("Project options","Everything else under project:",()=>editor(cfg.project,"project",["module","dir","framework","user_model_name","repository_name"]))},"More project options…")),{hint:p.module?"":"Tip: set your Go module path"})}
-function featureKeys(){return Object.keys(cfg).filter(k=>cfg[k]&&typeof cfg[k]==="object"&&!Array.isArray(cfg[k])&&"enabled" in cfg[k])}
-function pFeatures(m){const keys=featureKeys(),catOf=k=>Object.keys(CATS).find(c=>CATS[c].includes(k))||"Other";
-  const on=keys.filter(k=>cfg[k].enabled).length;
-  const presets=h("div",{class:"pills"},h("span",{class:"sub",style:"margin:0 6px 0 0;align-self:center"},"Presets:"),...Object.keys(PRESETS).map(n=>h("button",{class:"pill",onclick:()=>{const set=PRESETS[n];keys.forEach(k=>cfg[k].enabled=set===null?true:set.includes(k));changed();render()}},n)));
-  const cats=["All",...Object.keys(CATS),"Other"].filter(c=>c==="All"||keys.some(k=>catOf(k)===c));
-  const pills=h("div",{class:"pills"},...cats.map(c=>h("button",{class:"pill"+(cat===c?" on":""),onclick:()=>{cat=c;render()}},c)));
-  const search=h("input",{type:"search",placeholder:"Search features…",value:q,"aria-label":"Search features"});search.addEventListener("input",()=>{q=search.value;grid.replaceChildren(...cards())});
-  const cards=()=>keys.filter(k=>(cat==="All"||catOf(k)===cat)&&(!q||(k+" "+(mods[k]?.description||"")).toLowerCase().includes(q.toLowerCase()))).map(k=>{
-    const needs=(mods[k]?.prerequisites||[]).filter(p=>cfg[p]&&"enabled" in cfg[p]&&!cfg[p].enabled);const cb=h("input",{type:"checkbox",checked:!!cfg[k].enabled,"aria-label":k});
-    cb.addEventListener("change",()=>{cfg[k].enabled=cb.checked;changed();render()});
-    return h("div",{class:"opt fe",style:"cursor:default"},h("label",{class:"sw"},cb,h("span")),h("div",{},h("h3",{},k.replace(/_/g," ")),h("p",{},mods[k]?.description||""),
-      cfg[k].enabled&&needs.length?h("div",{class:"need"},"Needs ",needs.map(p=>[h("a",{onclick:()=>{cfg[p].enabled=true;changed();render()}},p+" (enable)")," "])):null,
-      cfg[k].enabled?h("button",{class:"btn",style:"margin-top:8px",onclick:()=>openSettings(k)},"Settings…"):null))});
-  const grid=h("div",{class:"grid"},...cards());
-  frame(m,"Features",`${on} of ${keys.length} enabled. Missing requirements are flagged with a one-click fix.`,h("div",{},presets,pills,h("div",{class:"mt"},search),h("div",{class:"mt"},grid),coreBlock()))}
-function coreBlock(){const core=Object.keys(cfg).filter(k=>!["project","models"].includes(k)&&cfg[k]&&typeof cfg[k]==="object"&&(Array.isArray(cfg[k])||!("enabled" in cfg[k])));
-  if(!core.length)return null;return h("div",{class:"mt"},h("h3",{class:"mt"},"Core settings"),h("p",{class:"sub",style:"margin:0 0 10px"},"Always-on sections: server, database, middleware and shared types."),
-    h("div",{class:"grid"},...core.map(k=>h("div",{class:"opt",style:"cursor:default"},h("h3",{},(secs[k]&&secs[k].title)||lab(k)),h("p",{},(secs[k]&&secs[k].subtitle)||""),h("button",{class:"btn",style:"margin-top:8px",onclick:()=>openSettings(k)},"Open settings…")))))}
-function pModels(m){const ms=cfg.models;if(cur>=ms.length)cur=Math.max(0,ms.length-1);
-  const addMenu=h("select",{"aria-label":"Add model from template",onchange:e=>{const t=e.target.value;if(!t)return;const name=t==="Blank"?"Model"+(ms.length+1):t.replace(/\s+/g,"");
-    ms.push({name,table_name:snake(name)+"s",timestamps:true,pagination:true,fields:MODEL_TPL[t].map((s,i)=>{const[n,ty,fl]=s.split(":");return n==="ID"?{name:"ID",type:"int64",primary:true,auto_increment:true,json:"id"}:Object.assign({name:n,type:ty,json:snake(n),not_null:true},fl==="u"?{unique:true}:{})})});
-    cur=ms.length-1;changed();render()}},h("option",{value:""},"+ Add model…"),...Object.keys(MODEL_TPL).map(t=>h("option",{value:t},t)));
-  const list=h("div",{class:"card list",style:"padding:12px"},...ms.map((x,i)=>h("button",{class:i===cur?"on":"",onclick:()=>{cur=i;render()}},x.name||"(unnamed)")),h("div",{class:"mt"},addMenu));
-  let detail=h("div",{class:"card"},h("p",{class:"sub"},"No models yet — add one from the menu."));const x=ms[cur];
-  if(x){x.fields=x.fields||[];const nm=h("input",{type:"text",value:x.name||""}),ne=h("div",{class:"err"});nm.addEventListener("input",()=>{x.name=nm.value;ne.textContent=/^[A-Z][A-Za-z0-9]*$/.test(nm.value)?"":"Use PascalCase, e.g. BlogPost";changed()});nm.addEventListener("change",render);
-    const tg=(label,get,set)=>{const c=h("input",{type:"checkbox",checked:get()});c.addEventListener("change",()=>{set(c.checked);changed();render()});return h("label",{class:"fe",style:"align-items:center;gap:8px"},h("span",{class:"sw"},c,h("span")),label)};
-    const names=x.fields.map(f=>(f.name||"").toLowerCase());
-    const rows=x.fields.map((f,i)=>{const ck=k=>{const c=h("input",{type:"checkbox",checked:!!f[k],"aria-label":k});c.addEventListener("change",()=>{c.checked?f[k]=true:delete f[k];changed()});return h("td",{},c)};
-      const tx=(k,w,dl)=>{const t=h("input",{type:"text",value:f[k]??"",style:`width:${w}px`,list:dl||null});t.addEventListener("input",()=>{f[k]=t.value;if(k==="json")jsonTouched.add(f);if(k==="name"&&!jsonTouched.has(f))f.json=snake(t.value);changed()});return h("td",{},t)};
-      const dup=f.name&&names.filter(n=>n===f.name.toLowerCase()).length>1;
-      return h("tr",{},tx("name",120),tx("type",100,"types"),tx("json",90),ck("primary"),ck("unique"),ck("not_null"),ck("index"),h("td",{},dup?h("span",{class:"err",title:"Duplicate name"},"dup "):null,h("button",{class:"ib","aria-label":"Field options",title:"More options for this field",onclick:()=>drawer("Field "+(f.name||""),"Validation, defaults, relations and more.",()=>editor(f,"models[].fields[]",["name","type","json","primary","unique","not_null","index"]))},"⋯"),h("button",{class:"ib","aria-label":"Remove field",onclick:()=>{x.fields.splice(i,1);changed();render()}},"✕")))});
-    detail=h("div",{class:"card"},h("div",{class:"row"},h("div",{style:"flex:1;min-width:160px"},h("label",{class:"f"},"Model name"),nm,ne),h("div",{style:"flex:1;min-width:160px"},h("label",{class:"f"},"Table"),(()=>{const t=h("input",{type:"text",value:x.table_name||""});t.addEventListener("input",()=>{x.table_name=t.value;changed()});return t})()),
-      h("button",{class:"btn",onclick:()=>drawer("Model "+(x.name||""),"Behaviour, search, endpoints, dashboard and more.",()=>editor(x,"models[]",["name","table_name","fields"]))},"Model options…"),h("button",{class:"btn",onclick:()=>{if(confirm("Delete model "+x.name+"?")){ms.splice(cur,1);changed();render()}}},"Delete")),
-      h("div",{class:"row mt"},tg("Admin dashboard pages",()=>!!(x.web_dashboard&&x.web_dashboard.enabled),v=>{x.web_dashboard=x.web_dashboard||{};x.web_dashboard.enabled=v}),tg("Timestamps",()=>!!x.timestamps,v=>x.timestamps=v)),
-      h("div",{class:"mt",style:"overflow:auto"},h("table",{},h("tr",{},...["Field","Type","JSON","PK","Unique","Required","Index",""].map(t=>h("th",{},t))),...rows)),h("datalist",{id:"types"},...TYPES.map(t=>h("option",{value:t}))),
-      h("button",{class:"btn mt",onclick:()=>{x.fields.push({name:"NewField",type:"string",json:"new_field"});changed();render()}},"+ Add field"))}
-  frame(m,"Models","Each model becomes a table, typed SQL, DTOs, REST handlers and — optionally — admin pages.",h("div",{class:"two"},list,detail))}
-function paintIssues(){const b=$("#iss");if(!b)return;const rows=[...issues.errors.map(i=>[i,"er"]),...issues.warnings.map(i=>[i,"wn"])].map(([i,c])=>{const s=stepOf(i.path);return h("div",{class:"iss "+c},h("div",{},h("code",{},i.path||""),h("div",{},i.message)),h("button",{class:"btn",onclick:()=>go(s)},"Fix in "+STEPS.find(x=>x[0]===s)[1]))});
-  b.replaceChildren(...(rows.length?rows:[h("div",{class:"iss",style:"border-color:var(--ok)"},"No problems found — you're ready to generate.")]))}
-function pReview(m){const on=featureKeys().filter(k=>cfg[k].enabled),dash=cfg.models.filter(x=>x.web_dashboard&&x.web_dashboard.enabled).length;
-  const tile=(b,s)=>h("div",{class:"tile"},h("b",{},b),h("span",{},s));
-  const yaml=h("pre",{},dump());
-  frame(m,"Review","Fix anything flagged below, then generate.",h("div",{},h("div",{class:"tiles"},tile(cfg.project.framework||"—","framework"),tile(on.length,"features on"),tile(cfg.models.length,"models"),tile(dash,"with admin pages")),
-    h("div",{id:"iss"}),h("details",{class:"mt"},h("summary",{},"Preview m.yaml"),h("div",{class:"mt"},yaml)),
-    h("div",{class:"row mt"},h("button",{class:"btn",onclick:()=>{const a=h("a",{href:URL.createObjectURL(new Blob([dump()])),download:"m.yaml"});a.click()}},"Download m.yaml"),h("button",{class:"btn",onclick:()=>{const t=prompt("Edit YAML directly, then press OK",dump());if(t!==null){try{load(t);render()}catch(e){alert("Invalid YAML: "+e.message)}}}},"Edit raw YAML…"))),
-    {hint:issues.errors.length?`${issues.errors.length} problem(s) to fix`:"Looks good"});paintIssues()}
-function pGenerate(m){const out=h("div",{class:"mt"}),btn=h("button",{class:"btn p"},session?"Generate again":"Generate project");
-  btn.addEventListener("click",async()=>{btn.disabled=true;out.replaceChildren(h("div",{class:"row"},h("div",{class:"spin"}),h("span",{},"Validating, rendering templates and formatting code…")));
-    try{const r=await api("/api/generate",{method:"POST",body:JSON.stringify({yaml:dump()})});const j=await r.json().catch(()=>({}));
-      if(!r.ok||!j.session_id){out.replaceChildren(h("div",{class:"iss er"},h("div",{},j.error||("Generation failed ("+r.status+")"))),...(j.errors||[]).map(i=>h("div",{class:"iss er"},h("div",{},h("code",{},i.path||""),h("div",{},i.message)))))}
-      else{session=j;result(out)}}catch(e){out.replaceChildren(h("div",{class:"iss er"},String(e)))}btn.disabled=false;btn.textContent="Generate again"});
-  frame(m,"Generate","One click builds the project on the server; you preview the files and download a .zip.",h("div",{},h("div",{class:"row"},btn,issues.errors.length?h("span",{class:"err"},issues.errors.length+" validation problem(s) — you can still try, or fix them first."):null),out));if(session)result(out)}
-function result(out){const files=session.files||[];sel="";const prev=h("pre",{},"Select a file to preview."),qf=h("input",{type:"search",placeholder:"Filter files…","aria-label":"Filter files"}),list=h("div",{class:"files"});
-  const draw=()=>list.replaceChildren(...files.filter(f=>f.path.toLowerCase().includes(qf.value.toLowerCase())).slice(0,400).map(f=>h("div",{class:f.path===sel?"on":"",onclick:async()=>{sel=f.path;draw();const r=await api(`/api/session/${session.session_id}/file?path=${encodeURIComponent(f.path)}`);prev.textContent=r.ok?await r.text():"Could not load file."}},f.path)));
-  qf.addEventListener("input",draw);draw();const dir=cfg.project.dir||"generated";
-  const cmd=`cd ${dir}\ngo work sync\ncd backend && go mod tidy && go run ./cmd/server`;
-  out.replaceChildren(h("div",{class:"tiles"},h("div",{class:"tile"},h("b",{},files.length),h("span",{},"files generated"))),
-    h("div",{class:"row"},h("button",{class:"btn p",onclick:async()=>{const r=await api(`/api/session/${session.session_id}/zip`);if(!r.ok){alert("Download failed");return}h("a",{href:URL.createObjectURL(await r.blob()),download:"project.zip"}).click()}},"Download .zip"),h("button",{class:"btn",onclick:()=>{if(confirm("Discard this draft and start over?")){localStorage.removeItem("yamlgen.draft");cfg=null;session=null;known=false;stepsSeen=new Set(["start"]);go("start")}}},"Start over")),
-    h("div",{class:"two mt",style:"grid-template-columns:minmax(220px,1fr) 2fr"},h("div",{},qf,h("div",{style:"height:8px"}),list),prev),
-    h("h3",{class:"mt"},"Next steps"),h("pre",{},cmd),h("button",{class:"btn mt",onclick:()=>navigator.clipboard&&navigator.clipboard.writeText(cmd)},"Copy commands"),
-    h("details",{class:"mt"},h("summary",{},"Generator log"),h("pre",{},(session.logs||[]).join("\n"))))}
-$("#key").addEventListener("click",()=>{const k=prompt("API key (leave empty for open servers):",localStorage.getItem("apiKey")||"");if(k!==null){localStorage.setItem("apiKey",k);boot()}});
-$("#theme").addEventListener("click",()=>{const r=document.documentElement,d=r.dataset.t==="dark"||(!r.dataset.t&&matchMedia("(prefers-color-scheme:dark)").matches);r.dataset.t=d?"light":"dark"});
-async function boot(){render();try{const b=await api("/api/modules");if(b.status===401){setStatus("er","API key needed (🔑)");return}(await b.json()).modules.forEach(x=>mods[x.name]=x);await loadSchema();setStatus("","ready")}catch(e){setStatus("er","server unreachable")}}
-boot();
-</script></body></html>
+<link rel="icon" href="/assets/logo.svg">
+<link rel="stylesheet" href="/assets/studio.css">
+</head>
+<body>
+<header>
+  <a class="logo" href="/"><img src="/assets/logo.svg" width="24" height="24" alt=""> yaml-gen Studio</a>
+  <span class="proj" id="proj"></span>
+  <button class="status" id="status" role="status" aria-live="polite" title="Open the review step">Loading…</button>
+  <button class="btn sm" id="paneBtn" aria-expanded="false" aria-controls="pane">YAML</button>
+  <a class="ib" href="/docs">Reference</a>
+  <button class="ib" id="key">API key</button>
+  <button class="ib" id="theme">Theme</button>
+</header>
+<div class="app" id="app">
+  <nav id="rail" aria-label="Steps"></nav>
+  <main id="main"></main>
+  <aside id="pane" aria-label="Live m.yaml"></aside>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/assets/js-yaml.min.js"></script>
+<script src="/assets/studio.js"></script>
+</body>
+</html>

@@ -46,10 +46,14 @@ After generation the tool runs `sqlc generate`, formats the code and fixes impor
 cd generated
 cd shared  && go mod tidy
 cd ../backend && go mod edit -require=sandbox/shared@v0.0.0 -replace=sandbox/shared=../shared && go mod tidy
-go build ./... && go run ./cmd/server
+cd ..
+go run ./backend/cmd/server
 ```
-> The module name (`sandbox/...`) and exact steps depend on your `project` settings; the generated
-> `backend/README.md` has the authoritative instructions for your project.
+Put your database URL and secrets in `config.yaml` first. Start the server from the project root, as above: it opens
+`./config.yaml`, `./html` and `./static` relative to the working directory.
+
+> The module name (`sandbox/...`) and folder names depend on your `project` and `share` settings. Studio shows
+> the exact commands for your project after generating.
 
 ## Web UI
 ```bash
@@ -57,4 +61,4 @@ go run ./cmd/server --port 8080
 ```
 Open <http://localhost:8080> for **yaml-gen Studio**: pick a framework, toggle features (missing requirements
 get a one-click fix), edit models in a table, see validation live, preview the generated files and download a `.zip`.
-The raw YAML tab is always available. Start the server from the repo folder so it can find `m.yaml` and `templates/`.
+The `m.yaml` you are building stays visible next to the forms, and you can edit it there too.
