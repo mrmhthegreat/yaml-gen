@@ -794,8 +794,6 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c *gin.Context) {
 {{- else }}
         owner := &userID
 {{- end }}
-{{ else }}
-        var owner *{{ $uid.GoType }}
 {{ end }}
 
         rowsAffected, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.SQLCParams }}{

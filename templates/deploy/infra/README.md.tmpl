@@ -5,9 +5,11 @@
 
 ## Quick Start
 
+Run `go mod tidy` in each module folder, set your values in `config.yaml`, then start the server
+**from the project root** (it opens `./config.yaml`, `./html` and `./static`):
+
 ```bash
-go mod tidy
-go run cmd/server/main.go
+go run ./{{ .Config.Project.Dir }}/cmd/server
 ```
 
 ## Database

@@ -19,7 +19,11 @@
 {{- if and $cfg.Session $cfg.Session.Enabled }}
 # --- Session ---
 {{ $cfg.Session.SecretKeyEnv }}: "change-me-session-secret"
-{{ or2 $cfg.Session.CookiesSecretKeyEnv "COOKIES_SECRET_KEY" }}: "change-me-cookies-secret"
+{{- /* m.yaml may point both secrets at one variable; a repeated key is invalid YAML */}}
+{{- $cookieKey := or2 $cfg.Session.CookiesSecretKeyEnv "COOKIES_SECRET_KEY" }}
+{{- if ne $cookieKey $cfg.Session.SecretKeyEnv }}
+{{ $cookieKey }}: "change-me-cookies-secret"
+{{- end }}
 {{- end }}
 
 {{- if and $cfg.Email $cfg.Email.Enabled }}
