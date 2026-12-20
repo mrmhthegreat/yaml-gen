@@ -12,6 +12,13 @@ import (
 	"io/fs"
 )
 
+//go:embed m.yaml
+var example []byte
+
+// Example returns the annotated m.yaml the binaries were built with. It is both
+// the Studio starting point and the source of its option descriptions.
+func Example() []byte { return example }
+
 // content holds both trees. The "all:" prefix is required: plain patterns
 // skip files starting with "." or "_", which would silently drop
 // templates/deploy/security/.gosec.json.tmpl and .semgrep.yml.tmpl.
@@ -31,7 +38,7 @@ func Templates() fs.FS {
 	return sub
 }
 
-// Web returns the embedded web/ tree (index.html, docs.html) served by
+// Web returns the embedded web/ tree (index.html, docs.html, assets/) served by
 // yaml-gen-server.
 func Web() fs.FS {
 	sub, err := fs.Sub(content, "web")
