@@ -10,7 +10,6 @@ REDIS_DB: "0"
 JWT_SECRET: "change-me-to-a-very-long-random-secret"
 # --- Session ---
 SESSION_SECRET: "change-me-session-secret"
-SESSION_SECRET: "change-me-cookies-secret"
 # --- SMTP Email ---
 SMTP_HOST: "smtp.gmail.com"
 SMTP_PORT: "587"

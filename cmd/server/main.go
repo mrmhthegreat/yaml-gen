@@ -12,7 +12,7 @@
 //	GET  /api/modules               — returns the list of modules
 //	POST /api/validate              — validates the user's YAML (returns errors/warnings)
 //	POST /api/generate              — spawns `cmd/generator` for the user's YAML + selected modules;
-//	                                   streams stdout/stderr back live so the GUI terminal shows progress
+//	                                   returns its captured output and the list of files
 //	GET  /api/session/{id}/files    — lists files in the session
 //	GET  /api/session/{id}/file?path=... — fetches one file's content
 //	GET  /api/session/{id}/zip      — downloads the entire session as a zip
@@ -20,6 +20,9 @@
 // Auth: every /api/* endpoint requires X-API-Key header matching the API_KEY
 // env var (unless API_KEY is unset — open mode for local dev). GET / and
 // /docs are always public (so the GUI + docs load without auth).
+//
+// The server listens on 127.0.0.1 unless --host says otherwise, and refuses
+// cross-site requests: in open mode any web page could otherwise drive it.
 //
 // Usage:
 //
@@ -32,15 +35,21 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"encoding/json"
+	stderrors "errors"
 	"flag"
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,7 +60,13 @@ import (
 	"github.com/mrmhthegreat/yaml-gen/pkg/errors"
 )
 
+const (
+	maxBodyBytes    = 10 << 20 // an m.yaml is ~160 KB; this is only a safety net
+	generateTimeout = 5 * time.Minute
+)
+
 var (
+	host         string
 	port         int
 	templatesDir string
 	sessionsDir  string
@@ -73,10 +88,11 @@ type session struct {
 }
 
 func main() {
+	flag.StringVar(&host, "host", "127.0.0.1", "address to listen on (use 0.0.0.0 to accept other machines, e.g. in Docker — set API_KEY too)")
 	flag.IntVar(&port, "port", 8080, "HTTP port to listen on")
 	flag.StringVar(&templatesDir, "templates", "templates", "root of the .tmpl template tree (for the GUI's reference info)")
 	flag.StringVar(&sessionsDir, "sessions", "", "directory to store generation sessions (default: temp dir)")
-	flag.StringVar(&generatorBin, "generator-bin", "yaml-gen", "path to the cmd/generator binary (or use --go-run to invoke via `go run`)")
+	flag.StringVar(&generatorBin, "generator-bin", "yaml-gen", "generator binary: a path or a name. Looked up next to this server, then on PATH, then `go run ./cmd/generator`")
 	flag.BoolVar(&verboseLog, "verbose", false, "log every request + the spawned subprocess command line")
 	flag.Parse()
 
@@ -96,11 +112,37 @@ func main() {
 		fmt.Println("🔑 API_KEY set — /api/* endpoints require X-API-Key header.")
 	}
 
+	if !isLoopback(host) && apiKey == "" {
+		fmt.Printf("⚠️  Listening on %q without API_KEY: anyone who can reach this port can run the generator.\n", host)
+	}
+
+	srv := &http.Server{
+		Addr:              net.JoinHostPort(host, strconv.Itoa(port)),
+		Handler:           logRequests(protect(newMux(apiKey), isLoopback(host) && apiKey == "")),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	url := "http://" + net.JoinHostPort(displayHost(host), strconv.Itoa(port))
+	fmt.Printf("⬡ yaml-gen Studio: %s/\n", url)
+	fmt.Printf("  Docs:       %s/docs\n", url)
+	fmt.Printf("  Sessions:   %s\n", sessionsDir)
+	if name, args, err := generatorCommand(); err != nil {
+		fmt.Printf("  Generator:  ❌ %v\n", err)
+	} else {
+		fmt.Printf("  Generator:  %s\n", strings.Join(append([]string{name}, args...), " "))
+	}
+	fmt.Printf("  ⏸  Ctrl+C to stop\n")
+	if err := srv.ListenAndServe(); err != nil {
+		fmt.Fprintf(os.Stderr, "❌ listen: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func newMux(apiKey string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", indexHandler)
 	mux.HandleFunc("/docs", docsHandler)
 	mux.HandleFunc("/legacy", legacyHandler)
-	mux.HandleFunc("/mockup", mockupHandler)
+	mux.HandleFunc("/assets/{name}", assetHandler)
 	mux.HandleFunc("/api/example", withAuth(apiKey, exampleHandler))
 	mux.HandleFunc("/api/schema", withAuth(apiKey, schemaHandler))
 	mux.HandleFunc("/api/modules", withAuth(apiKey, modulesHandler))
@@ -108,21 +150,46 @@ func main() {
 	mux.HandleFunc("/api/generate", withAuth(apiKey, generateHandler))
 	mux.HandleFunc("/api/session/", withAuth(apiKey, sessionHandler))
 
-	addr := fmt.Sprintf(":%d", port)
-	fmt.Printf("⬡ yaml-gen server listening on http://localhost%s/\n", addr)
-	fmt.Printf("  GUI:        http://localhost%s/\n", addr)
-	fmt.Printf("  Docs:       http://localhost%s/docs\n", addr)
-	fmt.Printf("  Modules:    http://localhost%s/api/modules\n", addr)
-	fmt.Printf("  Sessions:   %s\n", sessionsDir)
-	fmt.Printf("  Generator:  %s\n", generatorBin)
-	if apiKey != "" {
-		fmt.Printf("  Auth:       X-API-Key required on /api/*\n")
+	return mux
+}
+
+// ─── Request protection ─────────────────────────────────────────────────────
+
+// protect limits request bodies and refuses cross-site requests. With localOnly
+// it also refuses unknown Host headers, which is how a DNS-rebinding page would
+// reach a server that listens on loopback.
+func protect(next http.Handler, localOnly bool) http.Handler {
+	h := http.NewCrossOriginProtection().Handler(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if localOnly {
+			name := r.Host
+			if hostOnly, _, err := net.SplitHostPort(r.Host); err == nil {
+				name = hostOnly
+			}
+			if !isLoopback(strings.Trim(name, "[]")) {
+				http.Error(w, "unknown host "+strconv.Quote(r.Host)+": open Studio as http://localhost, or set API_KEY", http.StatusForbidden)
+				return
+			}
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		h.ServeHTTP(w, r)
+	})
+}
+
+func isLoopback(h string) bool {
+	if strings.EqualFold(h, "localhost") {
+		return true
 	}
-	fmt.Printf("  ⏸  Ctrl+C to stop\n")
-	if err := http.ListenAndServe(addr, logRequests(mux)); err != nil {
-		fmt.Fprintf(os.Stderr, "❌ listen: %v\n", err)
-		os.Exit(1)
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// displayHost turns a listen address into one a browser can open.
+func displayHost(h string) string {
+	if ip := net.ParseIP(h); h == "" || isLoopback(h) || (ip != nil && ip.IsUnspecified()) {
+		return "localhost"
 	}
+	return h
 }
 
 // ─── Auth middleware ───────────────────────────────────────────────────────
@@ -136,7 +203,7 @@ func withAuth(apiKey string, h http.HandlerFunc) http.HandlerFunc {
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		supplied := r.Header.Get("X-API-Key")
-		if supplied == "" || supplied != apiKey {
+		if subtle.ConstantTimeCompare([]byte(supplied), []byte(apiKey)) != 1 {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
 			_ = json.NewEncoder(w).Encode(map[string]string{
@@ -155,86 +222,63 @@ func indexHandler(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	serveHTML(w, r, "web/index.html", "upload/fiber_config_gui.html")
+	serveWeb(w, r, "web/index.html")
 }
 
 // legacyHandler serves the previous single-page UI for anyone who prefers it.
 func legacyHandler(w http.ResponseWriter, r *http.Request) {
-	serveHTML(w, r, "web/legacy.html", "")
+	serveWeb(w, r, "web/legacy.html")
 }
 
 func docsHandler(w http.ResponseWriter, r *http.Request) {
-	serveHTML(w, r, "web/docs.html", "")
+	serveWeb(w, r, "web/docs.html")
 }
 
-func mockupHandler(w http.ResponseWriter, r *http.Request) {
-	serveHTML(w, r, "upload/fiber_config_gui.html", "")
+// assetNames lists what GET /assets/{name} serves. The request only picks an
+// entry, so no part of a URL ever becomes part of a file path.
+var assetNames = []string{"js-yaml.min.js", "logo.svg", "studio.css", "studio.js"}
+
+func assetHandler(w http.ResponseWriter, r *http.Request) {
+	for _, name := range assetNames {
+		if name == r.PathValue("name") {
+			serveWeb(w, r, "web/assets/"+name)
+			return
+		}
+	}
+	http.NotFound(w, r)
 }
 
-func serveHTML(w http.ResponseWriter, r *http.Request, candidates ...string) {
-	for _, p := range candidates {
-		if p == "" {
-			continue
-		}
-		// A file on disk wins, so a checkout can override the shipped GUI
-		// during development; otherwise fall back to the copy embedded in
-		// the binary (web/index.html, web/docs.html) so the release needs
-		// no web/ directory next to it.
-		if strings.HasPrefix(p, "web/") {
-			if abs := resolveAsset(p); abs != "" {
-				if fi, err := os.Stat(abs); err == nil && !fi.IsDir() {
-					http.ServeFile(w, r, abs)
-					return
-				}
-			}
-			rel := strings.TrimPrefix(p, "web/")
-			if _, err := fs.Stat(yamlgen.Web(), rel); err == nil {
-				http.ServeFileFS(w, r, yamlgen.Web(), rel)
-				return
-			}
-			continue
-		}
-		abs := resolveAsset(p)
-		if abs == "" {
-			continue
-		}
+// serveWeb serves a file from web/. Callers pass a fixed page, never text from
+// the request. A file on disk wins, so a checkout can
+// override the shipped GUI during development; otherwise the copy embedded in
+// the binary is used, so a release needs no web/ directory next to it.
+func serveWeb(w http.ResponseWriter, r *http.Request, page string) {
+	if abs := resolveAsset(page); abs != "" {
 		if fi, err := os.Stat(abs); err == nil && !fi.IsDir() {
 			http.ServeFile(w, r, abs)
 			return
 		}
 	}
-	http.Error(w, "Asset not found. Tried: "+strings.Join(candidates, ", "), http.StatusNotFound)
+	http.ServeFileFS(w, r, yamlgen.Web(), strings.TrimPrefix(page, "web/"))
 }
 
-// resolveAsset tries multiple base directories to find the asset (file OR
-// directory). Tries: (1) relative to CWD, (2) relative to each parent dir
-// up to 4 levels.
-// exampleHandler serves the bundled m.yaml so the GUI can start from a
-// complete, valid configuration instead of an empty page.
+// exampleHandler serves the starting configuration: an m.yaml on disk if the
+// server was started next to one, otherwise the copy embedded in the binary.
 func exampleHandler(w http.ResponseWriter, r *http.Request) {
-	abs := resolveAsset("m.yaml")
-	if abs == "" {
-		writeJSONError(w, http.StatusNotFound, "m.yaml not found next to the server")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if abs := resolveAsset("m.yaml"); abs != "" {
+		http.ServeFile(w, r, abs)
 		return
 	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	http.ServeFile(w, r, abs)
+	_, _ = w.Write(yamlgen.Example())
 }
 
 // schemaHandler serves every option of every module (type, default, choices, description,
-// required) so the GUI can render real settings editors, not just on/off switches.
-func schemaHandler(w http.ResponseWriter, r *http.Request) {
-	abs := resolveAsset("m.yaml")
-	if abs == "" {
-		writeJSONError(w, http.StatusNotFound, "m.yaml not found next to the server")
-		return
-	}
-	src, err := os.ReadFile(abs)
-	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	secs, err := docgen.Load(src, config.SectionTypes())
+// required) so the GUI can render real settings editors, not just on/off switches. It
+// always reads the embedded m.yaml: its comments are the descriptions, and a user's own
+// m.yaml in the working directory has none.
+func schemaHandler(w http.ResponseWriter, _ *http.Request) {
+	secs, err := docgen.Load(yamlgen.Example(), config.SectionTypes())
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -243,6 +287,8 @@ func schemaHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"sections": docgen.Schema(secs)})
 }
 
+// resolveAsset finds a file relative to the working directory or one of its
+// first few parents. It returns "" when there is none.
 func resolveAsset(rel string) string {
 	candidates := []string{rel}
 	cwd, _ := os.Getwd()
@@ -357,6 +403,7 @@ type validateResponse struct {
 
 type validationItem struct {
 	Path    string `json:"path"`
+	Code    string `json:"code,omitempty"` // stable id, e.g. "auth.requires_email"
 	Message string `json:"message"`
 }
 
@@ -367,7 +414,7 @@ func validateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var req validateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "decode request: "+err.Error())
+		writeDecodeError(w, err)
 		return
 	}
 	cfg, loadErr := config.LoadBytes([]byte(req.YAML), "gui-upload")
@@ -405,7 +452,7 @@ func toItems(errs []errors.ValidationError) []validationItem {
 	}
 	out := make([]validationItem, len(errs))
 	for i, e := range errs {
-		out[i] = validationItem{Path: e.Path, Message: e.Message}
+		out[i] = validationItem{Path: e.Path, Code: e.Code, Message: e.Message}
 	}
 	return out
 }
@@ -458,6 +505,7 @@ type generateResponse struct {
 	Files     []sessionFile    `json:"files"`
 	Logs      []string         `json:"logs"` // captured stdout+stderr lines
 	Errors    []validationItem `json:"errors,omitempty"`
+	Error     string           `json:"error,omitempty"` // set when the generator failed
 }
 
 type sessionFile struct {
@@ -465,19 +513,12 @@ type sessionFile struct {
 	Size int64  `json:"size"`
 }
 
-// generateHandler SPAWNS the cmd/generator binary as a subprocess. The
-// generator's stdout + stderr are captured line-by-line + returned in the
-// response so the GUI can show them in a terminal-styled viewer.
+// generateHandler runs the cmd/generator binary as a subprocess and returns its
+// output with the list of generated files. A generator failure is a 500 that
+// still carries the log, so the GUI can show what went wrong.
 //
-// If the user selected specific modules (instead of "all"), we use the
-// --module flag (single module) OR write a small wrapper that runs each
-// selected module's Generate* via the existing --module flag — one
-// subprocess per module.
-//
-// NOTE: the generator binary's --module flag currently accepts ONE module
-// name. For "all modules" we just run `--generate` without --module.
-// For multiple selected modules, we run multiple subprocesses (one per
-// module) and concatenate the logs.
+// The generator's --module flag accepts one name, so a request that selects
+// several modules runs the generator once per module.
 func generateHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -485,7 +526,7 @@ func generateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var req generateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "decode request: "+err.Error())
+		writeDecodeError(w, err)
 		return
 	}
 	if strings.TrimSpace(req.YAML) == "" {
@@ -538,77 +579,57 @@ func generateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	registerSession(sessionID, &session{ID: sessionID, Dir: outDir, APIKey: req.APIKey, CreatedAt: time.Now()})
 
-	// 3. Resolve the generator binary. If generatorBin is "yaml-gen" (the
-	// default) and it's not on PATH, fall back to `go run ./cmd/generator`
-	// in the current working directory (which assumes the user is running
-	// the server from the project root).
-	genBin := generatorBin
-	useGoRun := false
-	if _, err := exec.LookPath(genBin); err != nil {
-		// Try `go run ./cmd/generator` from CWD.
-		if _, err := os.Stat("cmd/generator"); err == nil {
-			useGoRun = true
-		}
-	}
-
-	// 4. Build the command: either the binary with --generate --output outDir,
-	//    or `go run ./cmd/generator` with the same flags.
-	//    For multiple selected modules, we'd run N subprocesses — but for
-	//    now, if modules is non-empty AND not ["models"], we run a single
-	//    `--generate` for the WHOLE config (the generator's --module flag
-	//    only accepts one module name; multi-module selection needs the
-	//    generator to be extended OR we spawn N subprocesses).
-	var logs []string
+	// 3. Run the generator. Using one writer for stdout and stderr makes os/exec
+	//    copy both from a single goroutine and finish before Run returns.
+	var out bytes.Buffer
+	ctx, cancel := context.WithTimeout(r.Context(), generateTimeout)
+	defer cancel()
 	runOne := func(extraArgs ...string) error {
-		var cmd *exec.Cmd
-		if useGoRun {
-			args := append([]string{"run", "./cmd/generator", "--config", yamlPath, "--generate", "--output", outDir}, extraArgs...)
-			cmd = exec.Command("go", args...)
-		} else {
-			args := append([]string{"--config", yamlPath, "--generate", "--output", outDir}, extraArgs...)
-			cmd = exec.Command(genBin, args...)
-		}
-		// Capture stdout + stderr line-by-line.
-		stdoutPipe, _ := cmd.StdoutPipe()
-		stderrPipe, _ := cmd.StderrPipe()
-		cmd.Dir, _ = os.Getwd()
-		if verboseLog {
-			fmt.Printf("  → spawning: %s %v\n", cmd.Path, cmd.Args)
-		}
-		if err := cmd.Start(); err != nil {
-			logs = append(logs, fmt.Sprintf("❌ spawn failed: %v", err))
+		name, args, err := generatorCommand()
+		if err != nil {
 			return err
 		}
-		// Stream stdout + stderr into the logs slice + the response writer
-		// (live — the GUI terminal shows progress as the generator runs).
-		go scanLines(stdoutPipe, &logs)
-		go scanLines(stderrPipe, &logs)
-		err := cmd.Wait()
-		return err
+		args = append(args, "--config", yamlPath, "--generate", "--output", outDir)
+		cmd := exec.CommandContext(ctx, name, append(args, extraArgs...)...)
+		cmd.Stdout, cmd.Stderr = &out, &out
+		if verboseLog {
+			fmt.Printf("  → spawning: %v\n", cmd.Args)
+		}
+		return cmd.Run()
 	}
 
 	var genErr error
 	if len(req.Modules) == 0 {
-		// All modules — single subprocess.
 		genErr = runOne()
-	} else {
-		// Selected modules — run one subprocess per module (the
-		// generator's --module flag accepts ONE name).
-		for _, m := range req.Modules {
-			logs = append(logs, fmt.Sprintf("── Generating module: %s ──", m))
-			if err := runOne("--module", m); err != nil {
-				genErr = err
-				break
-			}
+	}
+	for _, m := range req.Modules {
+		fmt.Fprintf(&out, "── Generating module: %s ──\n", m)
+		if genErr = runOne("--module", m); genErr != nil {
+			break
 		}
 	}
+	if verboseLog {
+		_, _ = os.Stdout.Write(out.Bytes())
+	}
+	logs := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
+
 	if genErr != nil {
-		logs = append(logs, fmt.Sprintf("❌ generator exited with error: %v", genErr))
+		fmt.Printf("  ❌ generator failed: %v\n", genErr)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(generateResponse{
+			Logs:  logs,
+			Error: "The generator failed: " + genErr.Error(),
+		})
+		return
 	}
 
-	// 5. Walk the output dir + list every file.
-	files, _ := walkSession(outDir)
-
+	// 4. Walk the output dir + list every file.
+	files, err := walkSession(outDir)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "list files: "+err.Error())
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(generateResponse{
 		SessionID: sessionID,
@@ -618,36 +639,25 @@ func generateHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// scanLines reads from r line-by-line + appends each line to *logs.
-func scanLines(r io.Reader, logs *[]string) {
-	if r == nil {
-		return
-	}
-	buf := make([]byte, 0, 4096)
-	tmp := make([]byte, 1024)
-	for {
-		n, err := r.Read(tmp)
-		if n > 0 {
-			buf = append(buf, tmp[:n]...)
-			for {
-				idx := bytes.IndexByte(buf, '\n')
-				if idx < 0 {
-					break
-				}
-				line := string(buf[:idx])
-				buf = buf[idx+1:]
-				*logs = append(*logs, line)
-				fmt.Println(line)
+// generatorCommand resolves --generator-bin. Release archives ship both
+// binaries in one folder that is usually not on PATH, so the server's own
+// directory comes first; a source checkout falls back to `go run`.
+func generatorCommand() (name string, args []string, err error) {
+	if !strings.ContainsAny(generatorBin, `/\`) {
+		if exe, err := os.Executable(); err == nil {
+			if p, err := exec.LookPath(filepath.Join(filepath.Dir(exe), generatorBin)); err == nil {
+				return p, nil, nil
 			}
 		}
-		if err != nil {
-			break
-		}
 	}
-	if len(buf) > 0 {
-		*logs = append(*logs, string(buf))
-		fmt.Println(string(buf))
+	p, lookErr := exec.LookPath(generatorBin)
+	if lookErr == nil {
+		return p, nil, nil
 	}
+	if fi, err := os.Stat("cmd/generator"); err == nil && fi.IsDir() {
+		return "go", []string{"run", "./cmd/generator"}, nil
+	}
+	return "", nil, fmt.Errorf("%q not found next to the server or on PATH; pass --generator-bin", generatorBin)
 }
 
 // ─── Session handlers ───────────────────────────────────────────────────────
@@ -694,11 +704,12 @@ func sessionHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "path query is required", http.StatusBadRequest)
 			return
 		}
-		abs := filepath.Join(s.Dir, rel)
-		if !strings.HasPrefix(abs, s.Dir) {
+		rel = filepath.FromSlash(rel)
+		if !filepath.IsLocal(rel) {
 			http.Error(w, "path escapes session dir", http.StatusBadRequest)
 			return
 		}
+		abs := filepath.Join(s.Dir, rel)
 		body, err := os.ReadFile(abs)
 		if err != nil {
 			http.Error(w, "read: "+err.Error(), http.StatusNotFound)
@@ -775,8 +786,10 @@ func zipSession(dir string) ([]byte, error) {
 
 // ─── Session helpers ──────────────────────────────────────────────────────────
 
+// newSessionID sorts by time and ends in random text, so two runs never share a
+// directory and an ID cannot be guessed.
 func newSessionID() string {
-	return time.Now().UTC().Format("20060102-150405.000")
+	return time.Now().UTC().Format("20060102-150405-") + strings.ToLower(rand.Text())
 }
 
 func registerSession(id string, s *session) {
@@ -805,4 +818,13 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+func writeDecodeError(w http.ResponseWriter, err error) {
+	var tooBig *http.MaxBytesError
+	if stderrors.As(err, &tooBig) {
+		writeJSONError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the request is larger than %d MB", tooBig.Limit>>20))
+		return
+	}
+	writeJSONError(w, http.StatusBadRequest, "decode request: "+err.Error())
 }

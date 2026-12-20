@@ -4,7 +4,10 @@ const yaml = require("js-yaml");
 const fs = require("fs");
 const path = require("path");
 const BASE = process.env.BASE || "http://localhost:8099";
-const HTML = fs.readFileSync(path.join(__dirname, "../../web/index.html"), "utf8").replace(/<script src="[^"]+"><\/script>/, "");
+const web = (p) => fs.readFileSync(path.join(__dirname, "../../web", p), "utf8");
+// js-yaml comes from npm below; the page's own script is inlined so jsdom runs it
+const HTML = web("index.html").replace(/<script src="\/assets\/js-yaml[^"]+"><\/script>/, "")
+  .replace('<script src="/assets/studio.js"></script>', () => `<script>${web("assets/studio.js")}</script>`).replace(/<link [^>]+>/g, "");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let fails = 0;
 const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++; };
@@ -36,7 +39,7 @@ const issues0 = (s) => s.ev("issues.errors.length");
 (async () => {
   let s = await open();
   // ---- START ----
-  ok(/Build your backend/.test(s.text()), "start step explains the flow");
+  ok(/Describe a Go backend/.test(s.text()), "start step explains the flow");
   ok(s.$$("#rail button").length === 6 && s.$$("#rail button").slice(1).every((b) => b.disabled), "stepper shows 6 steps; later steps locked until a config is loaded");
   ok(!/Resume your draft/.test(s.text()), "no 'resume' option without a saved draft");
   s.btn("Start from the example").click(); await sleep(1800);
@@ -63,14 +66,39 @@ const issues0 = (s) => s.ev("issues.errors.length");
   // ---- FEATURES ----
   s.btn("Continue").click(); await sleep(150);
   ok(s.ev("step") === "features" && s.$$(".fe").length >= 8, "features step lists " + s.$$(".fe").length + " toggles");
-  s.btn("API only").click(); await sleep(150);
+  s.btn("API only").click(); await sleep(2500);
   const onKeys = s.ev("featureKeys().filter(k=>cfg[k].enabled).join(',')");
-  ok(onKeys.split(",").sort().join() === "authentication,swagger", "preset 'API only' enables exactly authentication + swagger: " + onKeys);
+  ok(onKeys.split(",").sort().join() === "authentication,rbac,share,swagger", "preset 'API only' enables authentication, rbac and swagger: " + onKeys);
+  for (const [name] of s.ev("Object.entries(PRESETS)")) {
+    await s.ev(`(async()=>{adopt(await (await api("/api/example")).text()); await applyPreset(${JSON.stringify(name)})})()`);
+    ok(issues0(s) === 0, `preset '${name}' leaves no validation errors (${issues0(s)})`);
+  }
+  s.btn("API only").click(); await sleep(2500);
+  ok(s.ev("cfg.authentication.email_verification.enabled") === false, "a preset turns off options whose feature is off");
+  s.ev("undo()"); await sleep(50);
+  ok(s.ev("cfg.authentication.email_verification.enabled") === true, "undo restores them in one step");
+  s.ev("redo()"); await sleep(600);
+
+  // ---- YAML PANE ----
+  ok(/authentication:/.test(s.d.querySelector("#yaml").textContent), "the YAML pane shows the outline of the file");
+  const rd = s.d.querySelector('[data-k="sw-redis"]'); rd.checked = true; rd.dispatchEvent(new s.w.Event("change")); await sleep(150);
+  const lit = [...s.d.querySelectorAll("#yaml .new")].map((x) => x.textContent.trim());
+  ok(lit.join() === "enabled: true", "a toggle highlights exactly the line it changed: " + lit.join());
+  rd.checked = false; s.ev("cfg.redis.enabled=false; changed(); render()"); await sleep(600);
+  s.btn("Edit").click();
+  const ta = s.d.querySelector("#pane textarea"), whole = ta.value;
+  ta.value = whole + "\n  bad: [\n"; s.btn("Apply").click();
+  ok(/Line \d+/.test(s.d.querySelector("#pane .err").textContent), "bad YAML is refused with its line number");
+  ta.value = whole.replace("framework: fiber", "framework: chi"); s.btn("Apply").click();
+  ok(s.ev("cfg.project.framework") === "chi" && !s.d.querySelector("#pane textarea"), "edited YAML flows back into the forms");
+  s.ev("undo()"); await sleep(600);
+  ok(s.ev("cfg.project.framework") === "fiber", "and can be undone");
+
   // ---- SETTINGS DRAWER ----
   ok(s.ev("Object.keys(secs).length") >= 30 && s.ev("Object.keys(sch).length") > 500, "option schema loaded from the server (" + s.ev("Object.keys(sch).length") + " options)");
-  const card = s.$$(".fe").find((c) => c.querySelector("h3").textContent === "swagger");
-  const sb = card && [...card.querySelectorAll("button")].find((b) => b.textContent === "Settings…");
-  ok(!!sb, "an enabled feature has a 'Settings…' button; disabled ones do not");
+  const card = s.$$(".fe").find((c) => c.dataset.key === "swagger");
+  const sb = card && [...card.querySelectorAll("button")].find((b) => b.textContent === "Settings");
+  ok(!!sb, "an enabled feature has a 'Settings' button; disabled ones do not");
   sb.click(); await sleep(100);
   const dp = () => s.d.querySelector(".dp");
   ok(!!dp() && dp().getAttribute("role") === "dialog" && /Swagger/i.test(dp().textContent), "Settings opens an accessible drawer titled by the feature");
@@ -124,7 +152,7 @@ const issues0 = (s) => s.ev("issues.errors.length");
   }
 
   const q = s.d.querySelector('input[type=search]'); q.value = "payment"; q.dispatchEvent(new s.w.Event("input"));
-  ok(s.$$(".fe").length === 1, "search narrows the list to the matching feature");
+  ok(s.$$(".fe[data-key]").length === 1, "search narrows the list to the matching feature");
   q.value = ""; q.dispatchEvent(new s.w.Event("input"));
   s.$$(".pill").find((p) => p.textContent === "Realtime").click(); await sleep(100);
   ok(s.$$(".fe").length >= 3, "category filter 'Realtime' shows " + s.$$(".fe").length + " features");
@@ -133,7 +161,7 @@ const issues0 = (s) => s.ev("issues.errors.length");
   if (dep) {
     const need = s.ev(`(function(){const m=Object.values(mods).find(m=>(m.prerequisites||[]).some(p=>cfg[p]&&'enabled' in cfg[p]&&cfg[m.name]&&'enabled' in cfg[m.name]));const p=m.prerequisites.find(p=>cfg[p]&&'enabled' in cfg[p]);cfg[p].enabled=false;cfg[m.name].enabled=true;render();return m.name+'|'+p})()`).split("|");
     ok(s.$$(".need").length >= 1 && !/object HTML/.test(s.$$(".need")[0].textContent), `feature '${need[0]}' without '${need[1]}' shows a "Needs…" warning`);
-    s.$$(".need a")[0].dispatchEvent(new s.w.Event("click")); await sleep(100);
+    s.$$(".need button")[0].click(); await sleep(100);
     ok(s.ev(`cfg['${need[1]}'].enabled`) === true, "one-click fix enables the missing prerequisite");
   } else console.log("SKIP prerequisite check (no module with prerequisites)");
 
@@ -163,22 +191,30 @@ const issues0 = (s) => s.ev("issues.errors.length");
   ok(s.$$(".iss").length >= 1 && issues0(s) === 0, "review of a consistent config shows no blocking problems (" + s.d.querySelector("#status").textContent + ")");
   s.ev("cfg.project.module=''; changed()"); await sleep(1500);
   const bad = s.d.querySelector(".iss.er button");
-  ok(!!bad && /^Fix in Project/.test(bad.textContent), "an error links to the step that fixes it: " + (bad ? bad.textContent : "none"));
+  ok(!!bad && /^Open project/.test(bad.textContent), "an error links to the step that fixes it: " + (bad ? bad.textContent : "none"));
   if (bad) { bad.click(); await sleep(100); ok(s.ev("step") === "project", "clicking it jumps to that step"); }
   s.ev("cfg.project.module='github.com/acme/shop'; changed()"); await sleep(1200);
+
+  s.ev("cfg.authentication.email_verification.enabled=true; cfg.email.enabled=false; changed(); go('review')"); await sleep(1500);
+  const before1 = issues0(s);
+  ok(before1 > 0 && !!s.btn("Turn on Email") && !!s.btn("Turn off Email verification"), `email off: ${before1} problems, each with both ways to fix it`);
+  s.btn("Turn on Email").click(); await sleep(1500);
+  ok(issues0(s) === 0, "one click clears them");
 
   // ---- GENERATE ----
   s.ev("go('generate')"); await sleep(100);
   s.btn("Generate project").click();
-  for (let i = 0; i < 90 && !s.d.querySelector(".files div") && !s.d.querySelector(".iss.er"); i++) await sleep(500);
-  const nf = s.$$(".files div").length;
+  for (let i = 0; i < 90 && !s.d.querySelector(".files button") && !s.d.querySelector(".iss.er"); i++) await sleep(500);
+  const nf = s.$$(".files button").length;
   if (nf) {
     ok(nf > 20, "generated " + nf + "+ files (" + (s.text().match(/\d+ files generated/) || [""])[0] + ")");
-    s.$$(".files div")[0].click(); await sleep(500);
+    s.$$('.files button[data-path="config.yaml"]')[0].click(); await sleep(500);
+    let parsed = null; try { parsed = yaml.load(s.d.querySelector(".view pre").textContent); } catch (e) { /* reported below */ }
+    ok(!!parsed && !!parsed.DATABASE_URL, "the generated config.yaml is valid YAML");
     ok(s.d.querySelector("pre") && !/Could not load/.test(s.$$("pre").map((p) => p.textContent).join("")), "file preview loads");
     s.btn("Download .zip").click(); await sleep(700);
     ok(s.downloads.includes("project.zip"), "zip download triggered");
-    ok(/Next steps/.test(s.text()) && /go mod tidy/.test(s.text()), "next-steps commands are shown");
+    ok(/Next steps/.test(s.text()) && /go run \.\/backend\/cmd\/server/.test(s.text()) && !/cd backend\s+go work/.test(s.text()), "next-steps commands are shown");
   } else ok(false, "generation produced files (got an error instead: " + (s.d.querySelector(".iss.er") || { textContent: "?" }).textContent.slice(0, 120) + ")");
 
   // ---- RESUME + IMPORT ----

@@ -1,6 +1,9 @@
 package config
 
 import (
+	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -379,6 +382,54 @@ func validateDependencyMatrix(c *Config, errs *errors.ErrorList) {
 			errs.AddError("middleware", "middleware.dashboard", "dashboard.requires_rbac",
 				"middleware.dashboard.enabled=true requires rbac.enabled=true.")
 		}
+	}
+
+	// 3b. DTO file uploads → storage.enabled: the handler saves them through the
+	// shared storage package, which is only generated when storage is on.
+	if c.Storage == nil || !c.Storage.Enabled {
+		for _, m := range c.Models {
+			for _, d := range m.DTOs {
+				for _, f := range slices.Sorted(maps.Keys(d.FileFields)) {
+					if d.FileFields[f] == "file" {
+						errs.AddError("models", fmt.Sprintf("models[%s].dtos[%s].file_fields[%s]", m.Name, d.Name, f), "model.file_upload_no_storage",
+							"%s accepts an uploaded file for %s but storage.enabled is false — turn storage on, or set the field to string to accept a URL.", d.Name, f)
+					}
+				}
+			}
+		}
+	}
+
+	// 3c. rbac_config only takes effect when rbac is on. Without it the CRUD
+	// handlers carry no permission or ownership check at all.
+	if c.RBAC == nil || !c.RBAC.Enabled {
+		for _, m := range c.Models {
+			if m.Controller != nil && m.Controller.Enabled && len(m.Controller.CRUDSettings.RBACConfig) > 0 {
+				errs.AddWarning("models", fmt.Sprintf("models[%s].controller.crud_settings.rbac_config", m.Name), "model.rbac_config_ignored",
+					"rbac.enabled is false, so the role rules of %s are ignored: callers who pass its middleware can read, change and delete every %s.", m.Name, m.Name)
+			}
+		}
+	}
+
+	// 3d. web_dashboard pages → template_engine.enabled: they are HTML templates.
+	// Without the engine Gin and Chi projects do not compile and Fiber cannot render.
+	if c.TemplateEngine == nil || !c.TemplateEngine.Enabled {
+		need := func(module, owner string, on bool) {
+			if on {
+				errs.AddError(module, owner+".web_dashboard", "dashboard.requires_template_engine",
+					"%s.web_dashboard.enabled=true requires template_engine.enabled=true.", owner)
+			}
+		}
+		on := func(w *modules.WebDashboard) bool { return w != nil && w.Enabled }
+		for _, m := range c.Models {
+			need("models", "models["+m.Name+"]", on(m.WebDashboard))
+			for _, get := range m.CustomGetters {
+				need("models", "models["+m.Name+"].custom_getters["+get.Name+"]", on(get.WebDashboard))
+			}
+		}
+		need("rbac", "rbac", c.RBAC != nil && c.RBAC.Enabled && c.RBAC.WebDashboard.Enabled)
+		need("chat", "chat", c.Chat != nil && c.Chat.Enabled && on(c.Chat.WebDashboard))
+		need("imap", "imap", c.IMAP != nil && c.IMAP.Enabled && on(c.IMAP.WebDashboard))
+		need("fcm", "fcm", c.FCM != nil && c.FCM.Enabled && on(c.FCM.WebDashboard))
 	}
 
 	// 4. notifications.websocket → websocket.enabled.
