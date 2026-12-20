@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -147,5 +148,24 @@ func TestValidateReturnsCodes(t *testing.T) {
 	}
 	if len(res.Errors) == 0 || res.Errors[0].Code == "" {
 		t.Fatalf("want errors with a code, got %+v", res.Errors)
+	}
+}
+
+// assetNames must list every shipped asset, and nothing else may be reachable.
+func TestAssets(t *testing.T) {
+	entries, err := fs.ReadDir(yamlgen.Web(), "assets")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newMux("")
+	for _, e := range entries {
+		if w := do(h, "GET", "/assets/"+e.Name(), ""); w.Code != http.StatusOK {
+			t.Errorf("GET /assets/%s = %d; add it to assetNames", e.Name(), w.Code)
+		}
+	}
+	for _, p := range []string{"/assets/", "/assets/nope.js", "/assets/..%2findex.html", "/assets/..%2f..%2fgo.mod", "/assets/..%5c..%5cgo.mod"} {
+		if w := do(h, "GET", p, ""); w.Code == http.StatusOK {
+			t.Errorf("GET %s = 200, want it refused", p)
+		}
 	}
 }

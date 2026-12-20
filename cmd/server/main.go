@@ -142,7 +142,7 @@ func newMux(apiKey string) http.Handler {
 	mux.HandleFunc("/", indexHandler)
 	mux.HandleFunc("/docs", docsHandler)
 	mux.HandleFunc("/legacy", legacyHandler)
-	mux.HandleFunc("/assets/", assetHandler)
+	mux.HandleFunc("/assets/{name}", assetHandler)
 	mux.HandleFunc("/api/example", withAuth(apiKey, exampleHandler))
 	mux.HandleFunc("/api/schema", withAuth(apiKey, schemaHandler))
 	mux.HandleFunc("/api/modules", withAuth(apiKey, modulesHandler))
@@ -234,11 +234,22 @@ func docsHandler(w http.ResponseWriter, r *http.Request) {
 	serveWeb(w, r, "web/docs.html")
 }
 
+// assetNames lists what GET /assets/{name} serves. The request only picks an
+// entry, so no part of a URL ever becomes part of a file path.
+var assetNames = []string{"js-yaml.min.js", "logo.svg", "studio.css", "studio.js"}
+
 func assetHandler(w http.ResponseWriter, r *http.Request) {
-	serveWeb(w, r, "web"+r.URL.Path) // ServeMux has already cleaned the path
+	for _, name := range assetNames {
+		if name == r.PathValue("name") {
+			serveWeb(w, r, "web/assets/"+name)
+			return
+		}
+	}
+	http.NotFound(w, r)
 }
 
-// serveWeb serves a file from web/. A file on disk wins, so a checkout can
+// serveWeb serves a file from web/. Callers pass a fixed page, never text from
+// the request. A file on disk wins, so a checkout can
 // override the shipped GUI during development; otherwise the copy embedded in
 // the binary is used, so a release needs no web/ directory next to it.
 func serveWeb(w http.ResponseWriter, r *http.Request, page string) {
