@@ -143,7 +143,7 @@ func (h *PostController) CreatePost(w http.ResponseWriter, r *http.Request) {
 // @Success 200 {object} resppkg.PostGetResponse
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router /api/posts/:id [get]
+// @Router /api/posts/{id} [get]
 func (h *PostController) GetPostByID(w http.ResponseWriter, r *http.Request) {
 
 	id := utilspkg.Param[int64](r, "id")
@@ -343,7 +343,7 @@ func (h *PostController) ListPosts(w http.ResponseWriter, r *http.Request) {
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 403 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router /api/posts/:id [patch]
+// @Router /api/posts/{id} [patch]
 func (h *PostController) UpdatePost(w http.ResponseWriter, r *http.Request) {
 
 	id := utilspkg.Param[int64](r, "id")
@@ -417,7 +417,7 @@ func (h *PostController) UpdatePost(w http.ResponseWriter, r *http.Request) {
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 403 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router /api/posts/:id [delete]
+// @Router /api/posts/{id} [delete]
 func (h *PostController) DeletePost(w http.ResponseWriter, r *http.Request) {
 
 	id := utilspkg.Param[int64](r, "id")
@@ -476,7 +476,7 @@ func (h *PostController) DeletePost(w http.ResponseWriter, r *http.Request) {
 // @Param slug path string true "slug"
 // @Success 200 {object} resppkg.GetBySlugResponse
 // @Failure 400 {object} resppkg.ErrorResponse
-// @Router /api/posts/:slug [get]
+// @Router /api/posts/{slug} [get]
 func (h *PostController) GetBySlug(w http.ResponseWriter, r *http.Request) {
 
 	slug := utilspkg.Param[string](r, "slug")
@@ -609,7 +609,7 @@ func (h *PostController) GetPublishedPosts(w http.ResponseWriter, r *http.Reques
 // @Param category_id query integer false "category_id"
 // @Success 200 {object} object{data=[]resppkg.GetPostsByAuthorResponse,has_more=bool,page=int,page_size=int}
 // @Failure 400 {object} resppkg.ErrorResponse
-// @Router /api/users/:author_id/posts [get]
+// @Router /api/users/{author_id}/posts [get]
 func (h *PostController) GetPostsByAuthor(w http.ResponseWriter, r *http.Request) {
 
 	author_id := utilspkg.Param[string](r, "author_id")
@@ -674,7 +674,7 @@ func (h *PostController) GetPostsByAuthor(w http.ResponseWriter, r *http.Request
 // @Param page_size query integer false "Page size" default(10)
 // @Success 200 {object} object{data=[]resppkg.GetUserPostsResponse,has_more=bool,page=int,page_size=int}
 // @Failure 400 {object} resppkg.ErrorResponse
-// @Router /api/users/:user_id/posts/:authorid [get]
+// @Router /api/users/{user_id}/posts/{authorid} [get]
 func (h *PostController) GetUserPosts(w http.ResponseWriter, r *http.Request) {
 
 	authorid := utilspkg.Param[string](r, "authorid")

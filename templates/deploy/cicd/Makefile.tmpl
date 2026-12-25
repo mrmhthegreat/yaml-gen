@@ -1,5 +1,5 @@
 {{- $cfg := .Config -}}
-.PHONY: build test coverage-check lint migrate docker docker-build run clean
+.PHONY: build test coverage-check lint swagger docker docker-build run clean
 
 MODULE={{ $cfg.Project.Module }}
 IMAGE_NAME={{ .ImageName }}
@@ -9,29 +9,44 @@ PORT={{ .Port }}
 COVERAGE_MIN={{ .CoverageMinimum }}
 
 build:
-	go build -o $(BINARY_NAME) ./cmd/server
+	go build -o $(BINARY_NAME) ./{{ .Project.Dir }}/cmd/server
 
 test:
-	go test ./... -race -coverprofile=coverage.out
+	go test {{ .Packages }} -race -coverprofile=coverage.out
 
 coverage-check: test
-	@total=$$(go tool cover -func=coverage.out | awk '/^total:/ {gsub("%","",$3); print $3}'); \
+	@total=$$(go tool cover -func=coverage.out | awk '/^total:/ {gsub("%","",$$3); print $$3}'); \
 	echo "Total coverage: $$total% (minimum $(COVERAGE_MIN)%)"; \
 	awk -v t="$$total" -v m="$(COVERAGE_MIN)" 'BEGIN { exit !(t+0 >= m+0) }'
 
 lint:
-	golangci-lint run ./...
+	cd {{ .Project.Dir }} && golangci-lint run ./...
+{{- if .SharedDir }}
+	cd {{ .SharedDir }} && golangci-lint run ./...
+{{- end }}
 
 docker-build:
 	@echo "Building Docker image..."
-	docker build -t $(DOCKER_IMAGE) .
+	docker build -f infra/docker/Dockerfile -t $(DOCKER_IMAGE) .
 
 docker: docker-build
 
 run:
-	docker compose up --build
+{{- if .Compose }}
+	docker compose -f infra/docker/docker-compose.yml up --build
+{{- else }}
+	go run ./{{ .Project.Dir }}/cmd/server
+{{- end }}
 
 clean:
 	rm -rf bin/ coverage.out coverage.html
+{{ if .SwagOn }}
+# OpenAPI spec -> {{ .Project.Dir }}/docs. Run sqlc first: the request types come from it.
+# encoding/json is listed so that swag can resolve json.RawMessage (see .swaggo).
+# Needs: go install github.com/swaggo/swag/cmd/swag@latest
+swagger:
+	cd {{ .Project.Dir }} && swag init -g main.go -o docs --outputTypes json,yaml \
+		-d cmd/server,$$(ls -d {{ .SwagDirs }} 2>/dev/null | paste -sd, -),$$(go list -f '{{ "{{.Dir}}" }}' encoding/json)
+{{- end }}
 
--include Makefile.security
+-include infra/security/Makefile.security

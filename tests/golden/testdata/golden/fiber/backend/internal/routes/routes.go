@@ -37,6 +37,7 @@ func SetupRoutes(
 func setupAPIRoutes(app *fiber.App, dbconn *repopkg.Store, cfg *config.Config, rbacSvc *rbacpkg.RBACService) {
 	// route paths below are already absolute (/api/...), so the group has no prefix
 	api := app.Group("")
+	_ = api // unused when no model has a controller
 
 	// Comment (3 routes)
 	{

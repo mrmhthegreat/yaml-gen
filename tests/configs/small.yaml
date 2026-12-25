@@ -1,0 +1,35 @@
+# A small project: no share, authentication or middleware section, and a model without an owner.
+project:
+  module: github.com/acme/shop
+  dir: backend
+  framework: gin
+  user_model_name: User
+
+server: { port: 8080 }
+database: { driver: postgres, url_env: DATABASE_URL }
+
+models:
+  - name: User
+    table_name: users
+    fields:
+      - { name: Fullname, type: string, json: fullname }
+
+  - name: Product
+    table_name: products
+    timestamps: true
+    pagination: true
+    fields:
+      - { name: Name, type: string, not_null: true, json: name, validate: "required,min=3" }
+      - { name: Price, type: float64, json: price }
+    dtos:
+      - { name: CreateProductRequest, type: create, enabled: true, fields: [Name, Price] }
+      - { name: UpdateProductRequest, type: update, partial: true, enabled: true, fields: [Name, Price] }
+    controller:
+      enabled: true
+      base_path: /api/products
+      crud_settings:
+        create: { enabled: true, dto: CreateProductRequest }
+        list: { enabled: true, pagination: true }
+        get: { enabled: true }
+        update: { enabled: true, dto: UpdateProductRequest }
+        delete: { enabled: true }

@@ -44,7 +44,7 @@ jobs:
       - name: Run govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
-          "$(go env GOPATH)/bin/govulncheck" ./...
+          "$(go env GOPATH)/bin/govulncheck" {{ $.Packages }}
 {{- end }}
 {{- if eq . "trivy" }}
   trivy-sca:
@@ -78,7 +78,7 @@ jobs:
       - name: Run Gosec Security Scanner
         uses: securego/gosec@v2.22.0
         with:
-          args: '-no-fail -conf .gosec.json -fmt sarif -out gosec-results.sarif ./...'
+          args: '-no-fail -conf .gosec.json -fmt sarif -out gosec-results.sarif {{ $.Packages }}'
       - name: Upload gosec results
         uses: github/codeql-action/upload-sarif@v3
         if: always()
@@ -162,7 +162,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build image
-        run: docker build -t {{ $image }}:scan .
+        run: docker build -f infra/docker/Dockerfile -t {{ $image }}:scan .
 {{- range $container.Tools }}
 {{- if eq . "trivy" }}
       - name: Trivy image scan
@@ -234,9 +234,9 @@ jobs:
         run: |
           go install github.com/google/go-licenses@latest
 {{- if $lic.Allowed }}
-          "$(go env GOPATH)/bin/go-licenses" check ./... --allowed_licenses={{ join $lic.Allowed "," }}
+          "$(go env GOPATH)/bin/go-licenses" check {{ $.Packages }} --allowed_licenses={{ join $lic.Allowed "," }}
 {{- else }}
-          "$(go env GOPATH)/bin/go-licenses" check ./... --disallowed_types=forbidden,restricted
+          "$(go env GOPATH)/bin/go-licenses" check {{ $.Packages }} --disallowed_types=forbidden,restricted
 {{- end }}
 {{- end }}
 
@@ -278,7 +278,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "{{ $goVer }}"
-      - run: go test ./... -coverprofile=coverage.out
+      - run: go test {{ $.Packages }} -coverprofile=coverage.out
       - name: SonarQube Scan
         uses: SonarSource/sonarqube-scan-action@v5
         env:

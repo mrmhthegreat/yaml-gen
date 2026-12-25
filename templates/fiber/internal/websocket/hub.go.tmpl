@@ -17,7 +17,7 @@ import (
         "log"
         "sync"
         "time"
-        notifpkg "sandbox/shared/notification"
+        notifpkg "{{ $paths.Notification }}"
 {{- if $hasConnPool }}
 
     "github.com/gofiber/contrib/v3/websocket"

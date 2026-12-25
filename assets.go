@@ -1,6 +1,6 @@
 // Package yamlgen embeds the template tree and the web assets, so a single
 // compiled binary is self-contained: no templates/ or web/ directory needs
-// to sit next to yaml-gen / yaml-gen-server at runtime.
+// to sit next to yaml-gen at runtime.
 //
 // The templates are still plain .tmpl files under templates/ during
 // development; this package only bakes them into the binary at build time.
@@ -39,7 +39,7 @@ func Templates() fs.FS {
 }
 
 // Web returns the embedded web/ tree (index.html, docs.html, assets/) served by
-// yaml-gen-server.
+// `yaml-gen studio`.
 func Web() fs.FS {
 	sub, err := fs.Sub(content, "web")
 	if err != nil {

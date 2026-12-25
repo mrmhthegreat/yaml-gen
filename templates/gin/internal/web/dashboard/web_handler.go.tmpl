@@ -149,6 +149,9 @@ import (
           ────────────────────────────────────────────────────────────── */ -}}
 {{- define "gin_fetch_record" -}}
 {{- $ep := .ep }}{{ $uid := .uid }}
+{{- if $ep.PlainArg }}
+        {{ .var }}, err := h.Store.{{ $ep.SQLCMethod }}(ctx, id)
+{{- else }}
         {{ .var }}, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.SQLCParams }}{
                 ID: id,
 {{- if $ep.Ownership.Enabled }}
@@ -159,6 +162,7 @@ import (
 {{- end }}
 {{- end }}
         })
+{{- end }}
         if err != nil {
                 if errors.Is(err, sql.ErrNoRows) {
                         c.String(http.StatusNotFound, "Not found"); return

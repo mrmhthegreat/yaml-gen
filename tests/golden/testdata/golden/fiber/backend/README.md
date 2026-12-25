@@ -13,13 +13,13 @@ go run ./backend/cmd/server
 
 ## Database
 
-Schema files are in `internal/db/schema/`. Apply them with:
+Schema files are in `shared/db/schema/`. Apply them with:
 ```bash
-psql -f internal/db/schema/schema.sql
-psql -f internal/db/schema/schema_rbac.sql
-psql -f internal/db/schema/schema_chat.sql
-psql -f internal/db/schema/schema_email.sql
-psql -f internal/db/schema/schema_notification.sql
+psql -f shared/db/schema/schema.sql
+psql -f shared/db/schema/schema_rbac.sql
+psql -f shared/db/schema/schema_chat.sql
+psql -f shared/db/schema/schema_email.sql
+psql -f shared/db/schema/schema_notification.sql
 ```
 
 Then run `sqlc generate` to produce the typed query methods.

@@ -21,15 +21,14 @@ Download the archive for your platform from the
 Each archive contains:
 
 ```text
-yaml-gen             the generator (templates embedded)
-yaml-gen-server      the Studio web UI (web assets embedded)
+yaml-gen             the generator and the Studio web UI, in one file
 m.yaml               a fully commented example configuration
 LICENSE  README.md
 ```
 
-!!! tip "Single-file binaries"
+!!! tip "One file"
     The template tree and the Studio web assets are embedded in the
-    binaries — no `templates/` or `web/` directory needs to sit next to
+    binary — no `templates/` or `web/` directory needs to sit next to
     them. Run `yaml-gen` from anywhere. (Pass `--templates <dir>` to load a
     template tree from disk instead, e.g. while iterating on templates.)
 
@@ -39,7 +38,6 @@ LICENSE  README.md
 git clone https://github.com/mrmhthegreat/yaml-gen.git
 cd yaml-gen
 go build -o bin/yaml-gen ./cmd/generator
-go build -o bin/yaml-gen-server ./cmd/server
 ```
 
 ## Verify the install
