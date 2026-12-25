@@ -85,6 +85,7 @@ type DashEndpoint struct {
 	// sqlc wiring — base Get<Model> for edit/show pages, the getter
 	// projection for custom_getter pages (assigned via the proxy ep).
 	SQLCMethod string
+	PlainArg   bool   // see CtrlEndpoint.PlainArg
 	SQLCParams string // params struct NAME ("db.GetPostParams"), "" = never (always a struct here)
 	RowType    string
 
@@ -351,6 +352,7 @@ func (g *Generator) buildDashboardEndpoints(ctx *SQLModelContext) []*CtrlEndpoin
 			// fetch_record: the base Get<Model> query (always emitted by
 			// queries.sql.tmpl: WHERE id = $1 + live + owner SQL).
 			ep.SQLCMethod = "Get" + m.Name
+			ep.PlainArg = findOwnerField(g.Config, m) == ""
 			ep.SQLCParams = "db.Get" + m.Name + "Params"
 			ep.RowType = "db.Get" + m.Name + "Row"
 			ep.PathParams = []DashPathParam{{
@@ -563,6 +565,7 @@ func (g *Generator) finishDashboard(ctx *SQLModelContext) {
 		}
 		ep.SQLCMethod = ep.proxy.SQLCMethod
 		ep.SQLCParams = ep.proxy.SQLCParams
+		ep.PlainArg = ep.proxy.PlainArg
 		ep.RowType = ep.proxy.RowType
 		d.NeedsDB = true
 	}

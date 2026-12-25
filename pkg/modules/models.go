@@ -331,6 +331,28 @@ func (m *Model) Validate(c *Config) []ValidationError {
 		return errs.Items()
 	}
 
+	// 0. Names must be unique: a repeat becomes a duplicate table or column, which
+	// Postgres and sqlc reject long after validation said the config was fine.
+	same := 0
+	for _, mm := range c.Models {
+		if mm.Name == m.Name {
+			same++
+		}
+	}
+	if same > 1 {
+		errs.AddError("models", "models["+m.Name+"]", "model.duplicate",
+			"model %q is declared %d times.", m.Name, same)
+	}
+	columns := map[string]string{}
+	for _, f := range m.Fields {
+		col := coercion.ToSnakeCase(f.Name)
+		if prev, ok := columns[col]; ok && f.Name != "" {
+			errs.AddError("models", "models["+m.Name+"].fields["+f.Name+"]", "model.field_duplicate",
+				"fields %q and %q of model %q both become column %q.", prev, f.Name, m.Name, col)
+		}
+		columns[col] = f.Name
+	}
+
 	// 1. Coerce every field (gorm: → attrs, type kind resolution, defaults)
 	owner := m.Name
 	for i, rf := range m.Fields {

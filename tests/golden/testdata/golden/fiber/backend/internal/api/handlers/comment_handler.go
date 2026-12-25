@@ -44,7 +44,7 @@ func NewCommentController(
 // @Success 200 {object} resppkg.CommentGetResponse
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router /api/comments/:id [get]
+// @Router /api/comments/{id} [get]
 func (h *CommentController) GetCommentByID(c fiber.Ctx) error {
 
 	id := utilspkg.Param[int64](c, "id")
@@ -221,7 +221,7 @@ func (h *CommentController) ListComments(c fiber.Ctx) error {
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 403 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router /api/comments/:id [delete]
+// @Router /api/comments/{id} [delete]
 func (h *CommentController) DeleteComment(c fiber.Ctx) error {
 
 	id := utilspkg.Param[int64](c, "id")

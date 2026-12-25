@@ -178,7 +178,7 @@ func sqlSuffix(t string) string {
 // only force `primary: true` and rename the field to `ID`.
 func ensureIDField(m *modules.Model, errs *errors.ErrorList) {
 	for i := range m.Fields {
-		if name := m.Fields[i].Name; name == "ID" || name == "id" {
+		if name := m.Fields[i].Name; strings.EqualFold(name, "id") {
 			m.Fields[i].Name = "ID"
 			m.Fields[i].Primary = true
 			if m.Fields[i].JSON == "" {
@@ -330,6 +330,19 @@ func injectUserAuthFields(m *modules.Model, c *Config, errs *errors.ErrorList) {
 			func(f *coercion.Field) { f.Index = true })
 	}
 
+	// rbac → the role column every middleware reads (rbac.model_field). String-typed;
+	// declare an enum field with that name in the model to use an enum instead.
+	if c.RBAC != nil && c.RBAC.Enabled && c.RBAC.ModelField != "" {
+		addIfMissing(snakeToPascal(c.RBAC.ModelField), "string",
+			func(f *coercion.Field) {
+				f.NotNull = true
+				f.Index = true
+				if c.RBAC.DefaultRole != "" {
+					f.Default = c.RBAC.DefaultRole
+				}
+			})
+	}
+
 	// fcm → FCMToken
 	if c.FCM != nil && c.FCM.Enabled {
 		addIfMissing("FCMToken", "*string",
@@ -382,6 +395,30 @@ func validateDependencyMatrix(c *Config, errs *errors.ErrorList) {
 			errs.AddError("middleware", "middleware.dashboard", "dashboard.requires_rbac",
 				"middleware.dashboard.enabled=true requires rbac.enabled=true.")
 		}
+	}
+
+	// 3a. Every web_auth / api_auth claim is read straight off the user row, so it must
+	// be a field of the user model; otherwise the generated code does not compile.
+	if authOn && userFound && c.Middleware != nil {
+		have := map[string]bool{"created_at": true, "updated_at": true}
+		for _, m := range c.Models {
+			if m.Name != c.Project.UserModelName {
+				continue
+			}
+			for _, f := range m.Fields {
+				have[coercion.ToSnakeCase(f.Name)] = true
+			}
+		}
+		check := func(section string, on bool, claims []modules.WebAuthClaim) {
+			for _, cl := range claims {
+				if on && !have[coercion.ToSnakeCase(cl.Name)] {
+					errs.AddError("middleware", "middleware."+section+".claims["+cl.Name+"]", "middleware.claim_unknown_field",
+						"claim %q is not a field of the user model %q — add the field, or remove the claim.", cl.Name, c.Project.UserModelName)
+				}
+			}
+		}
+		check("api_auth", c.Middleware.APIAuth.Enabled, c.Middleware.APIAuth.Claims)
+		check("web_auth", c.Middleware.WebAuth.Enabled, c.Middleware.WebAuth.Claims)
 	}
 
 	// 3b. DTO file uploads → storage.enabled: the handler saves them through the

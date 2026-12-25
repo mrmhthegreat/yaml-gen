@@ -65,6 +65,7 @@ func SetupRoutes(
 func setupAPIRoutes(app *gin.Engine, dbconn *repopkg.Store, cfg *config.Config{{ if .RBACEnabled}}, rbacSvc *rbacpkg.RBACService{{end}}) {
 	// route paths below are absolute (/api/...), so the group has no prefix
 	api := app.Group("")
+        _ = api // unused when no model has a controller
 {{- range $cat, $grp := $rm.APIGrouped}}
 
 	// {{ $cat }} ({{ len $grp.Routes}} routes)

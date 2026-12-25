@@ -10,7 +10,7 @@ import (
 	"log"
 	"sync"
 	"time"
-	notifpkg "sandbox/shared/notification"
+	notifpkg "{{ $paths.Notification }}"
 
     "github.com/gofiber/contrib/v3/websocket"
 	ws "{{ $cfg.Project.Module }}/internal/websocket"

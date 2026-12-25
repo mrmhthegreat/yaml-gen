@@ -8,7 +8,7 @@ description: How the repository is organized, for contributors.
 ```text
 cmd/
   generator/     CLI entry point (yaml-gen)
-  server/        Studio web server (yaml-gen-server)
+  server/        Studio on its own; same as `yaml-gen studio`
 pkg/
   config/        Loads m.yaml and orchestrates coercion + validation
   modules/       One typed struct + validator per top-level section

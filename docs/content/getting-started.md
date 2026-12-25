@@ -57,7 +57,7 @@ Put your database URL and secrets in `config.yaml` first. Start the server from 
 
 ## Web UI
 ```bash
-go run ./cmd/server --port 8080
+go run ./cmd/generator studio --port 8080
 ```
 Open <http://localhost:8080> for **yaml-gen Studio**: pick a framework, toggle features (missing requirements
 get a one-click fix), edit models in a table, see validation live, preview the generated files and download a `.zip`.

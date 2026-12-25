@@ -2820,7 +2820,7 @@ cron:
 ci:
   enabled: true              # was missing -> ci.yml was never generated
   provider: github           # github | gitlab
-  go_version: "1.22"
+  go_version: "1.26.10"     # never below the generated go.mod
   steps:
     lint: true
     test: true

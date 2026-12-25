@@ -360,7 +360,7 @@ func New{{ $ctrl.Model }}Controller(
 {{ end }}// @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 401 {object} resppkg.ErrorResponse
 // @Failure 500 {object} resppkg.ErrorResponse
-// @Router {{ $ep.Path }} [{{ $ep.Method | lower }}]
+// @Router {{ swag_path $ep.Path }} [{{ $ep.Method | lower }}]
 func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ template "claim_check" (dict "ep" $ep "uid" $uid) }}
         ctx := c.Context()
@@ -414,17 +414,24 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
         // relations on this endpoint → RETURNING is just the PK; sqlc returns
         // int64 for single-column RETURNING, so createdRow IS the id.
         createdID := createdRow
+{{- if $ep.PlainArg }}
+        row, err := h.Store.{{ $ep.RefetchMethod }}(ctx, createdID)
+{{- else }}
         row, err := h.Store.{{ $ep.RefetchMethod }}(ctx, {{ $ep.RefetchParams }}{
                 ID: createdID,
 {{- if $ep.Ownership.Enabled }}
                 OwnerID: &userID,
 {{- end }}
         })
+{{- end }}
         if err != nil {
                 return errorspkg.SendError(c, fiber.StatusInternalServerError, "fetch_after_create_failed", err.Error())
         }
 {{ else }}
         row := createdRow
+{{- if not (or $ep.CustomData $ep.Response.Converter) }}
+        _ = row // the response is a plain message
+{{- end }}
 {{ end }}
 {{ template "render_custom_data" (dict "ep" $ep) }}
 {{ if $ep.CustomData }}
@@ -451,7 +458,7 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ else }}// @Success 200 {object} resppkg.{{ $ep.Response.Struct }}
 {{ end }}// @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router {{ $ep.Path }} [get]
+// @Router {{ swag_path $ep.Path }} [get]
 func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ range $ep.Params }}{{ template "parse_param" (dict "p" . "uid" $uid) }}{{ end }}
         ctx := c.Context()
@@ -461,6 +468,9 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ if $ep.SQLCParams }}
         // ownership is in the SQL WHERE clause → a non-owner's request comes
         // back as sql.ErrNoRows (404), not 403 — invisible at the query level.
+{{- if $ep.PlainArg }}
+        row, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.RepoMethodIDExpr }})
+{{- else }}
         row, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.SQLCParams }}{
                 ID: {{ $ep.RepoMethodIDExpr }},
 {{- if $ep.Ownership.Enabled }}
@@ -471,6 +481,7 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{- end }}
 {{- end }}
         })
+{{- end }}
 {{ else }}
         row, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.RepoMethodIDExpr }})
 {{ end }}
@@ -505,7 +516,7 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ end }}{{ range $ep.QueryParams }}{{ if and (ne .Name "sort_by") (ne .Name "sort_order") }}// @Param {{ .Name }} query {{ .SwaggerType }} false "{{ .Name }}"{{ if .Default }} default({{ .Default }}){{ end }}
 {{ end }}{{ end }}// @Success 200 {object} object{data=[]resppkg.{{ $ep.Response.Struct }},has_more=bool{{ if $ep.Pagination }},page=int,page_size=int{{ end }}}
 // @Failure 400 {object} resppkg.ErrorResponse
-// @Router {{ $ep.Path }} [get]
+// @Router {{ swag_path $ep.Path }} [get]
 func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ template "claim_check" (dict "ep" $ep "uid" $uid) }}
         ctx := c.Context()
@@ -562,7 +573,7 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ end }}// @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 403 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router {{ $ep.Path }} [{{ $ep.Method | lower }}]
+// @Router {{ swag_path $ep.Path }} [{{ $ep.Method | lower }}]
 func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ range $ep.Params }}{{ template "parse_param" (dict "p" . "uid" $uid) }}{{ end }}
         ctx := c.Context()
@@ -573,6 +584,9 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
         // fetch existing for the field-based ownership check and/or change
         // tracking ({{ $ep.FetchMethod }}, NOT the UPDATE method).
 {{ if $ep.FetchParams }}
+{{- if $ep.PlainArg }}
+        existing, err := h.Store.{{ $ep.FetchMethod }}(ctx, {{ $ep.RepoMethodIDExpr }})
+{{- else }}
         existing, err := h.Store.{{ $ep.FetchMethod }}(ctx, {{ $ep.FetchParams }}{
                 ID: {{ $ep.RepoMethodIDExpr }},
 {{- if $ep.Ownership.Enabled }}
@@ -583,6 +597,7 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{- end }}
 {{- end }}
         })
+{{- end }}
 {{ else }}
         existing, err := h.Store.{{ $ep.FetchMethod }}(ctx, {{ $ep.RepoMethodIDExpr }})
 {{ end }}
@@ -653,6 +668,9 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ if $ep.RefetchMethod }}
         // relations on this endpoint → RETURNING is just the PK (int64).
         updatedID := updatedRow
+{{- if $ep.PlainArg }}
+        row, err := h.Store.{{ $ep.RefetchMethod }}(ctx, updatedID)
+{{- else }}
         row, err := h.Store.{{ $ep.RefetchMethod }}(ctx, {{ $ep.RefetchParams }}{
                 ID: updatedID,
 {{- if $ep.Ownership.Enabled }}
@@ -663,11 +681,15 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{- end }}
 {{- end }}
         })
+{{- end }}
         if err != nil {
                 return errorspkg.SendError(c, fiber.StatusInternalServerError, "fetch_after_update_failed", err.Error())
         }
 {{ else }}
         row := updatedRow
+{{- if not (or $ep.CustomData $ep.Response.Converter) }}
+        _ = row // the response is a plain message
+{{- end }}
 {{ end }}
 {{ template "render_custom_data" (dict "ep" $ep) }}
 {{ if $ep.CustomData }}
@@ -692,7 +714,7 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 403 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router {{ $ep.Path }} [delete]
+// @Router {{ swag_path $ep.Path }} [delete]
 func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ range $ep.Params }}{{ template "parse_param" (dict "p" . "uid" $uid) }}{{ end }}
         ctx := c.Context()
@@ -702,6 +724,9 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ if and $ep.Ownership.Enabled (eq $ep.Ownership.Verify "field") }}
         // field-based ownership: fetch, check owner, then delete.
 {{ if $ep.FetchParams }}
+{{- if $ep.PlainArg }}
+        existing, err := h.Store.{{ $ep.FetchMethod }}(ctx, {{ $ep.RepoMethodIDExpr }})
+{{- else }}
         existing, err := h.Store.{{ $ep.FetchMethod }}(ctx, {{ $ep.FetchParams }}{
                 ID: {{ $ep.RepoMethodIDExpr }},
 {{- if $ep.Ownership.RBACDynamic }}
@@ -710,6 +735,7 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
                 OwnerID: &userID,
 {{- end }}
         })
+{{- end }}
 {{ else }}
         existing, err := h.Store.{{ $ep.FetchMethod }}(ctx, {{ $ep.RepoMethodIDExpr }})
 {{ end }}
@@ -722,6 +748,9 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ template "ownership_guard" (dict "ep" $ep "var" "existing") }}
 {{ end }}
 {{ if $ep.SQLCParams }}
+{{- if $ep.PlainArg }}
+        rowsAffected, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.RepoMethodIDExpr }})
+{{- else }}
         rowsAffected, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.SQLCParams }}{
                 ID: {{ $ep.RepoMethodIDExpr }},
 {{- if $ep.Ownership.Enabled }}
@@ -732,6 +761,7 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{- end }}
 {{- end }}
         })
+{{- end }}
 {{ else }}
         rowsAffected, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.RepoMethodIDExpr }})
 {{ end }}
@@ -753,7 +783,7 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ end }}// @Param input body object true "IDs to delete"
 // @Success 200 {object} resppkg.SuccessResponse
 // @Failure 400 {object} resppkg.ErrorResponse
-// @Router {{ $ep.Path }} [delete]
+// @Router {{ swag_path $ep.Path }} [delete]
 func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ template "claim_check" (dict "ep" $ep "uid" $uid) }}
         ctx := c.Context()
@@ -795,12 +825,16 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{- end }}
 {{ end }}
 
+{{- if $ep.PlainArg }}
+        rowsAffected, err := h.Store.{{ $ep.SQLCMethod }}(ctx, ids)
+{{- else }}
         rowsAffected, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.SQLCParams }}{
                 Ids: ids,
 {{- if $ep.Ownership.Enabled }}
                 OwnerID: owner,
 {{- end }}
         })
+{{- end }}
         if err != nil {
                 return errorspkg.SendError(c, fiber.StatusInternalServerError, "batch_delete_failed", err.Error())
         }
@@ -829,7 +863,7 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ end }}{{ end }}{{ if $ep.Unique }}// @Success 200 {object} resppkg.{{ $ep.Response.Struct }}
 {{ else }}// @Success 200 {object} object{data=[]resppkg.{{ $ep.Response.Struct }},has_more=bool{{ if $ep.Pagination }},page=int,page_size=int{{ end }}}
 {{ end }}// @Failure 400 {object} resppkg.ErrorResponse
-// @Router {{ $ep.Path }} [{{ lower $ep.Method }}]
+// @Router {{ swag_path $ep.Path }} [{{ lower $ep.Method }}]
 func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{ template "getter_path_params" $ep }}
         ctx := c.Context()
@@ -839,6 +873,8 @@ func (h *{{ $ep.Model }}Controller) {{ $ep.FuncName }}(c fiber.Ctx) error {
 {{- if $ep.Unique }}
 {{- if and (not $ep.PathParams) (not $ep.Ownership.Enabled) }}
         row, err := h.Store.{{ $ep.SQLCMethod }}(ctx)
+{{- else if and $ep.PlainArg (eq (len $ep.PathParams) 1) }}
+        row, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ (index $ep.PathParams 0).VarName }})
 {{- else }}
         // ownership is in the SQL WHERE clause → a non-owner gets 404.
         row, err := h.Store.{{ $ep.SQLCMethod }}(ctx, {{ $ep.SQLCParams }}{

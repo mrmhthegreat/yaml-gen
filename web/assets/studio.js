@@ -37,6 +37,25 @@ const MODEL_TPL = {
   "Product": ["ID", "Name:string", "Sku:string:u", "Price:float64", "Stock:int", "Active:bool"],
   "Customer": ["ID", "Name:string", "Email:string:u", "Phone:*string"],
 };
+// The smallest useful file. Every other section can be added from the Features step.
+const BLANK = `project:
+  module: github.com/you/app
+  dir: backend
+  framework: fiber
+  user_model_name: User
+server:
+  port: 8080
+database:
+  driver: postgres
+  url_env: DATABASE_URL
+models:
+  - name: User
+    table_name: users
+    timestamps: true
+    fields:
+      - {name: ID, type: int64, primary: true, auto_increment: true, json: id}
+      - {name: Fullname, type: string, not_null: true, json: fullname}
+`;
 const DRAFT = "yamlgen.draft";
 
 // ─── State ──────────────────────────────────────────────────────────────────
@@ -61,6 +80,22 @@ const base = p => p.slice(p.lastIndexOf(".") + 1), parent = p => p.slice(0, p.la
 const toYaml = v => jsyaml.dump(v, { lineWidth: -1, noRefs: true });
 const dump = () => toYaml(cfg);
 const idx = () => STEPS.findIndex(s => s[0] === step);
+// nested_relations nests inside itself without limit: every level has the options of the first.
+const schKey = p => p.replace(/(\.nested_relations\[\])+/g, ".nested_relations[]");
+// A section missing from the file is simply off. Switching it on adds it.
+const isOn = k => isObj(cfg[k]) && !!cfg[k].enabled;
+const setOn = (k, on) => { if (isObj(cfg[k])) cfg[k].enabled = on; else if (on) {
+  cfg[k] = { ...starter(k), enabled: true };
+  if (k === "authentication" && cfg.middleware == null) { // sign-in needs api_auth to issue tokens
+    cfg.middleware = starter("middleware");
+    const user = cfg.models.find(m => m.name === cfg.project.user_model_name), have = ((user && user.fields) || []).map(f => snake(f.name || ""));
+    for (const s of ["web_auth", "api_auth"]) if (isObj(cfg.middleware[s])) cfg.middleware[s].claims = (cfg.middleware[s].claims || []).filter(c => have.includes(c.name));
+  }
+} };
+// starter copies a section's settings from the bundled example, so that a feature added
+// to a small file starts from values that work instead of a list of missing options.
+let sample = {};
+const starter = k => isObj(sample[k]) ? JSON.parse(JSON.stringify(sample[k])) : {};
 const title = k => (secs[k] && secs[k].title) || lab(k);
 
 const store = {
@@ -205,8 +240,13 @@ function fixesFor(issue) {
   const m = /requires (?:root )?(\w+)\.enabled=true/.exec(issue.message) || /\b(\w+)\.enabled is false/.exec(issue.message);
   let dep = m && m[1];
   if (!dep && /rbac role|valid role/.test(issue.message)) dep = "rbac";
-  if (!dep || !isObj(cfg[dep]) || cfg[dep].enabled) return {};
-  const out = { on: { label: "Turn on " + title(dep), run: () => { cfg[dep].enabled = true } } };
+  if (/is not a field of the user model/.test(issue.message)) {
+    const c = find(issue.path), user = cfg.models.find(m => m.name === cfg.project.user_model_name);
+    return c && user ? { on: { label: `Add ${lab(c.obj[c.key].name)} to ${user.name}`, run: () => user.fields.push({ name: c.obj[c.key].name.replace(/(^|_)(.)/g, (_, __, x) => x.toUpperCase()), type: c.obj[c.key].type || "string", json: c.obj[c.key].name }) },
+      off: { label: "Remove the claim", run: () => c.obj.splice(c.key, 1) } } : {};
+  }
+  if (!dep || isOn(dep) || !featureKeys().includes(dep)) return {};
+  const out = { on: { label: "Turn on " + title(dep), run: () => setOn(dep, true) } };
   const at = find(issue.path || "");
   if (at) {
     const v = at.obj[at.key];
@@ -234,7 +274,7 @@ async function settle() {
 
 async function applyPreset(name) {
   const { on } = PRESETS[name];
-  featureKeys().filter(k => !STRUCTURAL.includes(k)).forEach(k => cfg[k].enabled = on === null || on.includes(k));
+  featureKeys().filter(k => !STRUCTURAL.includes(k)).forEach(k => setOn(k, on === null || on.includes(k)));
   focus = null;
   render(); changed();
   const n = await settle();
@@ -384,6 +424,8 @@ async function loadSchema() {
   const r = await api("/api/schema");
   if (!r.ok) return;
   for (const s of (await r.json()).sections) { secs[s.name] = s; s.options.forEach(o => sch[o.path] = o) }
+  const e = await api("/api/example");
+  if (e.ok) try { sample = jsyaml.load(await e.text()) || {} } catch { /* features then start empty */ }
 }
 
 function blank(v) {
@@ -399,6 +441,7 @@ function defaultFor(o) {
 const helpOf = o => o && (o.desc || o.choices) ? h("small", {}, o.desc || "", o.choices ? ` Choices: ${o.choices}.` : null) : null;
 
 function editor(obj, path, skip = []) {
+  path = schKey(path);
   const box = h("div", { class: "ed" });
   const draw = () => {
     const rows = Object.keys(obj).filter(k => !skip.includes(k)).map(k => editRow(obj, k, path + "." + k, draw));
@@ -455,6 +498,7 @@ function drawer(heading, sub, build, opts = {}) {
   const behind = [$("#main"), $("#rail")];
   const close = () => {
     closeDrawer = null;
+    if (focus && cfg && cfg[focus] && typeof cfg[focus] === "object" && !Object.keys(cfg[focus]).length) { delete cfg[focus]; changed() } // opened but left empty
     ov.remove(); behind.forEach(e => e.inert = false);
     document.removeEventListener("keydown", onKey);
     focus = null;
@@ -487,6 +531,7 @@ function drawer(heading, sub, build, opts = {}) {
 }
 
 function openSettings(k) {
+  if (cfg[k] == null) cfg[k] = Object.keys(sch).some(p => p.startsWith(k + "[].")) ? [] : {};
   drawer(title(k), secs[k] && secs[k].subtitle, () => Array.isArray(cfg[k]) ? repeater(cfg[k], k) : editor(cfg[k], k, ["enabled"]));
   focus = k;
   paintPane();
@@ -520,7 +565,7 @@ function pStart(m) {
     h("p", { class: "sub" }, "Everything you choose here is written to one file, m.yaml. Keep it in your repo and generate again whenever it changes."),
     draft ? [h("h2", {}, "Continue"), h("div", { class: "grid mt" }, card("Resume your draft", "Your last changes, saved in this browser.", () => imp(draft)))] : null,
     h("h2", {}, "Start new"), h("p", { class: "sub" }, "Each one is a working configuration you can change in the next steps."),
-    h("div", { class: "grid mt" }, card("Start from the example", "All features on, with five sample models.", () => example()),
+    h("div", { class: "grid mt" }, card("Blank project", "A user model and nothing else. Add only what you need.", () => imp(BLANK)), card("Start from the example", "All features on, with five sample models.", () => example()),
       Object.entries(PRESETS).filter(([, p]) => p.on).map(([n, p]) => card(n, p.desc, () => example(n)))),
     h("h2", {}, "Open an m.yaml"), h("p", { class: "sub" }, "Comments in the file are not kept."), h("div", { class: "mt" }, drop), msg));
 }
@@ -546,18 +591,22 @@ function pProject(m) {
     h("button", { class: "btn mt", "data-k": "project-more", onclick: () => drawer("Project options", "Everything else under project:", () => editor(cfg.project, "project", ["module", "dir", "framework", "user_model_name", "repository_name"])) }, "More project options")));
 }
 
-function featureKeys() { return Object.keys(cfg).filter(k => isObj(cfg[k]) && "enabled" in cfg[k]) }
+// Every feature yaml-gen knows, whether or not this file mentions it yet.
+function featureKeys() {
+  const has = k => (isObj(cfg[k]) && "enabled" in cfg[k]) || !!sch[k + ".enabled"];
+  return [...new Set([...Object.keys(cfg), ...Object.keys(secs)])].filter(k => has(k) && (cfg[k] == null || isObj(cfg[k])));
+}
 
 function pFeatures(m) {
   const keys = featureKeys(), catOf = k => Object.keys(CATS).find(c => CATS[c].includes(k)) || "Other";
   const order = [...Object.keys(CATS), "Other"].filter(c => keys.some(k => catOf(k) === c));
   const row = k => {
-    const on = !!cfg[k].enabled, needs = on ? ((mods[k] && mods[k].prerequisites) || []).filter(p => isObj(cfg[p]) && "enabled" in cfg[p] && !cfg[p].enabled) : [];
-    const cb = h("input", { type: "checkbox", checked: on, "aria-label": title(k), "data-k": "sw-" + k, onchange: () => { cfg[k].enabled = cb.checked; changed(); render() } });
+    const on = isOn(k), needs = on ? ((mods[k] && mods[k].prerequisites) || []).filter(p => keys.includes(p) && !isOn(p)) : [];
+    const cb = h("input", { type: "checkbox", checked: on, "aria-label": title(k), "data-k": "sw-" + k, onchange: () => { setOn(k, cb.checked); changed(); render() } });
     return h("div", { class: "fe" + (on ? "" : " off"), "data-key": k }, h("span", { class: "sw" }, cb, h("span")),
       h("div", {}, h("h3", {}, title(k)), h("p", {}, (secs[k] && secs[k].subtitle) || (mods[k] && mods[k].description) || "")),
       on ? h("button", { class: "btn sm", "data-k": "set-" + k, "aria-label": title(k) + " settings", onclick: () => openSettings(k) }, "Settings") : h("span"),
-      needs.length ? h("div", { class: "need" }, "Needs ", needs.map((p, i) => [i ? ", " : "", title(p), " ", h("button", { onclick: () => { cfg[p].enabled = true; changed(); render() } }, "Turn on")])) : null,
+      needs.length ? h("div", { class: "need" }, "Needs ", needs.map((p, i) => [i ? ", " : "", title(p), " ", h("button", { onclick: () => { setOn(p, true); changed(); render() } }, "Turn on")])) : null,
       h("div", { class: "prob", "data-prob": k, hidden: true }));
   };
   const list = h("div");
@@ -569,12 +618,12 @@ function pFeatures(m) {
   };
   const search = h("input", { type: "search", placeholder: "Search features", value: q, "aria-label": "Search features", oninput: () => { q = search.value; draw() } });
   draw();
-  const core = Object.keys(cfg).filter(k => !["project", "models"].includes(k) && cfg[k] && typeof cfg[k] === "object" && !keys.includes(k));
-  frame(m, "Features", `${keys.filter(k => cfg[k].enabled).length} of ${keys.length} on. Start from a preset or pick your own.`, h("div", {},
+  const core = [...new Set([...Object.keys(cfg), ...Object.keys(secs)])].filter(k => !["project", "models"].includes(k) && (cfg[k] == null || typeof cfg[k] === "object") && !keys.includes(k));
+  frame(m, "Features", `${keys.filter(isOn).length} of ${keys.length} on. Start from a preset or pick your own.`, h("div", {},
     h("div", { class: "grid mt" }, ...Object.entries(PRESETS).map(([n, p]) => h("button", { class: "opt", "data-k": "preset-" + n, onclick: () => applyPreset(n) }, h("h3", {}, n), h("p", {}, p.desc)))),
     h("div", { class: "tools" }, search, h("div", { class: "pills" }, ...["All", ...order].map(c => h("button", { class: "pill" + (cat === c ? " on" : ""), "data-k": "cat-" + c, "aria-pressed": String(cat === c), onclick: () => { cat = c; render() } }, c)))),
     list,
-    core.length ? [h("h2", {}, "Always on"), h("div", { class: "group", style: "margin-top:8px" }, core.map(k => h("div", { class: "fe core", style: "grid-template-columns:minmax(0,1fr) auto" },
+    core.length ? [h("h2", {}, "Shared settings"), h("div", { class: "group", style: "margin-top:8px" }, core.map(k => h("div", { class: "fe core", style: "grid-template-columns:minmax(0,1fr) auto" },
       h("div", {}, h("h3", {}, title(k)), h("p", {}, (secs[k] && secs[k].subtitle) || "")), h("button", { class: "btn sm", "data-k": "set-" + k, "aria-label": title(k) + " settings", onclick: () => openSettings(k) }, "Settings"))))] : null));
 }
 
@@ -602,11 +651,30 @@ function pModels(m) {
   const ms = cfg.models;
   if (cur >= ms.length) cur = Math.max(0, ms.length - 1);
   const pick = i => { cur = i; render(); paintPane() };
-  const add = h("select", { "aria-label": "Add model from template", onchange: e => { if (!e.target.value) return; ms.push(newModel(e.target.value)); changed(); pick(ms.length - 1) } },
+  const add = h("select", { "aria-label": "Add model from template", onchange: e => { if (!e.target.value) return; { const x = newModel(e.target.value); if (inputFields(x).length) setRest(x, true); ms.push(x) } changed(); pick(ms.length - 1) } },
     h("option", { value: "" }, "+ Add model"), ...Object.keys(MODEL_TPL).map(t => h("option", { value: t }, t)));
   const tabs = h("div", { class: "tabs" }, ...ms.map((x, i) => h("button", { class: i === cur ? "on" : "", "aria-pressed": String(i === cur), "data-k": "model-" + i, onclick: () => pick(i) }, x.name || "(unnamed)")), add);
   const x = ms[cur];
-  frame(m, "Models", "Each model becomes a table, typed queries, DTOs and REST handlers.", h("div", {}, tabs, x ? modelForm(ms, x) : h("p", { class: "sub" }, "No models yet. Add one from the menu above.")));
+  frame(m, "Models", "Each model becomes a table and typed queries. Turn on REST API for its endpoints.", h("div", {}, tabs, x ? modelForm(ms, x) : h("p", { class: "sub" }, "No models yet. Add one from the menu above.")));
+}
+
+// REST endpoints: a controller plus the two request types it reads. The request types
+// list the fields a client may send, and follow the field table until edited by hand.
+const inputFields = x => x.fields.filter(f => f.name && !f.primary && f.json !== "-").map(f => f.name);
+function setRest(x, on) {
+  if (x.controller) { x.controller.enabled = on; return }
+  if (!on) return;
+  const c = `Create${x.name}Request`, u = `Update${x.name}Request`, dtos = x.dtos = x.dtos || [];
+  if (!dtos.some(d => d.name === c)) dtos.push({ name: c, type: "create", enabled: true, fields: inputFields(x) });
+  if (!dtos.some(d => d.name === u)) dtos.push({ name: u, type: "update", partial: true, enabled: true, fields: inputFields(x) });
+  x.controller = { enabled: true, base_path: "/api/" + (x.table_name || snake(x.name) + "s"), crud_settings: {
+    create: { enabled: true, dto: c }, list: { enabled: true, pagination: true }, get: { enabled: true }, update: { enabled: true, dto: u }, delete: { enabled: true } } };
+}
+// tracked runs a change to the fields and carries it into request types that listed all of them.
+function tracked(x, change) {
+  const all = inputFields(x).join(), auto = (x.dtos || []).filter(d => /^(Create|Update)/.test(d.name || "") && (d.fields || []).join() === all);
+  change();
+  auto.forEach(d => d.fields = inputFields(x));
 }
 
 function modelForm(ms, x) {
@@ -616,15 +684,15 @@ function modelForm(ms, x) {
   const table = h("input", { type: "text", id: "m-table", value: x.table_name || "", oninput: () => { x.table_name = table.value; changed() } });
   const toggle = (label, k, on, set) => { const c = h("input", { type: "checkbox", checked: on, "data-k": "mt-" + k, onchange: () => { set(c.checked); changed(); render() } }); return h("label", { class: "swl" }, h("span", { class: "sw" }, c, h("span")), label) };
   const names = x.fields.map(f => String(f.name || "").toLowerCase());
-  const move = (i, d) => { const [f] = x.fields.splice(i, 1); x.fields.splice(i + d, 0, f); changed(); render() };
+  const move = (i, d) => { tracked(x, () => { const [f] = x.fields.splice(i, 1); x.fields.splice(i + d, 0, f) }); changed(); render() };
   const rows = x.fields.map((f, i) => {
-    const check = (k, label) => h("td", { class: "c" }, h("input", { type: "checkbox", checked: !!f[k], "aria-label": `${f.name}: ${label}`, onchange: e => { if (e.target.checked) f[k] = true; else delete f[k]; changed() } }));
+    const check = (k, label) => h("td", { class: "c" }, h("input", { type: "checkbox", checked: !!f[k], "aria-label": `${f.name}: ${label}`, onchange: e => { tracked(x, () => { if (e.target.checked) f[k] = true; else delete f[k] }); changed() } }));
     const text = (k, label) => {
       const dup = k === "name" && f.name && names.filter(n => n === String(f.name).toLowerCase()).length > 1;
       const t = h("input", { type: "text", class: dup ? "bad" : "", title: dup ? "Another field has this name" : null, value: f[k] ?? "", "aria-label": `Field ${i + 1} ${label}`, "data-k": `f-${i}-${k}`, list: k === "type" ? "types" : null, oninput: () => {
         if (k === "name" && !jsonTouched.has(f) && (f.json === undefined || f.json === snake(f.name || ""))) { f.json = snake(t.value); const j = t.closest("tr").querySelectorAll("input[type=text]")[2]; if (j) j.value = f.json }
         if (k === "json") jsonTouched.add(f);
-        f[k] = t.value; changed();
+        tracked(x, () => f[k] = t.value); changed();
       } });
       return h("td", {}, t);
     };
@@ -632,19 +700,20 @@ function modelForm(ms, x) {
     return h("tr", {}, text("name", "name"), text("type", "type"), text("json", "JSON name"), check("primary", "primary key"), check("unique", "unique"), check("not_null", "required"), check("index", "index"),
       h("td", { class: "act" }, act("Move up", "↑", i === 0, () => move(i, -1)), act("Move down", "↓", i === x.fields.length - 1, () => move(i, 1)),
         act("Field options", "⋯", false, () => drawer("Field " + (f.name || ""), "Validation, defaults, relations and more.", () => editor(f, "models[].fields[]", ["name", "type", "json", "primary", "unique", "not_null", "index"]))),
-        act("Remove field", "✕", false, () => { commit(); x.fields.splice(i, 1); changed(); commit(); render(); toast(`Removed ${f.name || "field"}.`, "Undo", undo) })));
+        act("Remove field", "✕", false, () => { commit(); tracked(x, () => x.fields.splice(i, 1)); changed(); commit(); render(); toast(`Removed ${f.name || "field"}.`, "Undo", undo) })));
   });
   return h("div", {},
     h("div", { class: "two" }, h("div", {}, h("label", { class: "f", for: "m-name" }, "Model name"), nm, nameErr), h("div", {}, h("label", { class: "f", for: "m-table" }, "Table"), table)),
     h("div", { class: "row mt", style: "gap:10px 20px" },
       toggle("Admin dashboard pages", "dash", !!(x.web_dashboard && x.web_dashboard.enabled), v => { x.web_dashboard = x.web_dashboard || {}; x.web_dashboard.enabled = v }),
+      toggle("REST API", "rest", !!(x.controller && x.controller.enabled !== false), v => setRest(x, v)),
       toggle("Timestamps", "ts", !!x.timestamps, v => x.timestamps = v),
       h("span", { style: "flex:1" }),
       h("button", { class: "btn sm", "data-k": "m-opts", onclick: () => drawer("Model " + (x.name || ""), "Behaviour, search, endpoints, dashboard and more.", () => editor(x, "models[]", ["name", "table_name", "fields"])) }, "Model options"),
       h("button", { class: "btn sm", onclick: () => { commit(); ms.splice(cur, 1); changed(); commit(); render(); toast(`Deleted ${x.name || "model"}.`, "Undo", undo) } }, "Delete model")),
     h("div", { class: "scroll mt" }, h("table", {}, h("tr", {}, ["Field", "Type", "JSON"].map(t => h("th", {}, t)), ["Key", "Unique", "Required", "Index"].map(t => h("th", { class: "c" }, t)), h("th")), ...rows)),
     h("datalist", { id: "types" }, ...TYPES.map(t => h("option", { value: t }))),
-    h("button", { class: "btn mt", "data-k": "f-add", onclick: () => { let n = "NewField"; for (let i = 2; names.includes(n.toLowerCase()); i++) n = "NewField" + i; x.fields.push({ name: n, type: "string", json: snake(n) }); changed(); render(); const t = document.querySelector(`[data-k="f-${x.fields.length - 1}-name"]`); if (t) { t.focus(); t.select() } } }, "+ Add field"));
+    h("button", { class: "btn mt", "data-k": "f-add", onclick: () => { let n = "NewField"; for (let i = 2; names.includes(n.toLowerCase()); i++) n = "NewField" + i; tracked(x, () => x.fields.push({ name: n, type: "string", json: snake(n) })); changed(); render(); const t = document.querySelector(`[data-k="f-${x.fields.length - 1}-name"]`); if (t) { t.focus(); t.select() } } }, "+ Add field"));
 }
 
 function paintIssues() {
@@ -667,7 +736,7 @@ function paintIssues() {
 }
 
 function pReview(m) {
-  const on = featureKeys().filter(k => cfg[k].enabled).length, dash = cfg.models.filter(x => x.web_dashboard && x.web_dashboard.enabled).length;
+  const on = featureKeys().filter(isOn).length, dash = cfg.models.filter(x => x.web_dashboard && x.web_dashboard.enabled).length;
   const fw = (FRAMEWORKS.find(f => f[0] === cfg.project.framework) || [])[1] || "no framework";
   const tile = (b, s) => h("span", { class: "tile" }, h("b", {}, b), " " + s);
   frame(m, "Review", "Fix anything listed here, then generate.", h("div", {},

@@ -343,7 +343,7 @@
    "subtitle": "GitHub Actions / GitLab CI workflows + pre-commit hooks",
    "pre": "<p>CI configures CI/CD pipelines. Supports GitHub Actions, GitLab CI, and pre-commit hooks (go fmt, goimports, govet, gosec, trivy, semgrep).</p>",
    "post": "<div class=\"callout info\"><strong>Files emitted:</strong><ul><li>.github/workflows/ci.yml</li><li>.gitlab-ci.yml</li><li>.pre-commit-config.yaml</li></ul></div>",
-   "example": "ci:\n  enabled: true\n  provider: github\n  go_version: \"1.22\"\n  steps:\n    lint: true\n    test: true\n    build: true\n    docker: true\n    deploy: false\n  github_actions:\n    enabled: true\n  pre_commit:\n    enabled: true\n    gofmt: true\n    goimports: true\n    govet: true\n    gosec: true"
+   "example": "ci:\n  enabled: true\n  provider: github\n  go_version: \"1.26.10\"\n  steps:\n    lint: true\n    test: true\n    build: true\n    docker: true\n    deploy: false\n  github_actions:\n    enabled: true\n  pre_commit:\n    enabled: true\n    gofmt: true\n    goimports: true\n    govet: true\n    gosec: true"
   },
   "helpers": {
    "title": "Helpers",
@@ -1460,7 +1460,7 @@
    "req": true
   },
   "ci.go_version": {
-   "default": "1.22",
+   "default": "1.26.10",
    "desc": "Go version for CI.",
    "req": true
   },

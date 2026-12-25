@@ -31,8 +31,10 @@ lint:
   image: golangci/golangci-lint:latest
   script:
     # Explicitly run the linter inside both your local modules
-    - cd backend && golangci-lint run ./... && cd ..
-    - cd shared && golangci-lint run ./... && cd ..
+    - cd {{ .Project.Dir }} && golangci-lint run ./... && cd ..
+{{- if .SharedDir }}
+    - cd {{ .SharedDir }} && golangci-lint run ./... && cd ..
+{{- end }}
 {{- end }}
 
 {{- if .StepTest }}
@@ -47,7 +49,7 @@ test:
     POSTGRES_PASSWORD: postgres
   script:
     # Go Workspaces naturally picks up go.work from the root to test all modules
-    - go test ./... -race -coverprofile=coverage.out
+    - go test {{ $.Packages }} -race -coverprofile=coverage.out
     - go tool cover -func=coverage.out | tail -n 1
 {{- if .CoverageEnabled }}
     - |
@@ -69,7 +71,7 @@ govulncheck:
   script:
     - go install golang.org/x/vuln/cmd/govulncheck@latest
     # govulncheck supports workspaces out-of-the-box when running from root
-    - ${GOPATH}/bin/govulncheck ./...
+    - ${GOPATH}/bin/govulncheck {{ $.Packages }}
 {{- end }}
 
 {{- if and .SecSecretsScanning (not .ScanOn) }}
@@ -89,7 +91,7 @@ security-tests:
   stage: security
   script:
     # Redirects context inside your application folder
-    - go test ./backend/tests/security/... -v
+    - if [ -d {{ .Project.Dir }}/tests/security ]; then go test ./{{ .Project.Dir }}/tests/security/... -v; fi
 {{- end }}
 
 {{- if or .StepDocker .StepBuild }}
@@ -108,6 +110,6 @@ docker-build:
 build:
   stage: build
   script:
-    - go build ./...
+    - go build {{ $.Packages }}
 {{- end }}
 {{- end }}

@@ -473,6 +473,7 @@ type CtrlEndpoint struct {
 	SQLCMethod     string
 	SQLCParams     string // db.XParams ("" = plain-arg call)
 	RowType        string
+	PlainArg       bool // the by-id query has ONE argument, so sqlc takes it directly (no Params struct)
 	RefetchMethod  string
 	RefetchParams  string
 	FetchMethod    string
@@ -1651,7 +1652,9 @@ func (g *Generator) buildControllerContext(ctx *SQLModelContext) *ctrlContext {
 	}
 	ctrl.NeedsReflect = needsReflect
 	ctrl.NeedsLog = needsLog
-	ctrl.NeedsRBAC = anyEpRBAC(ctrl.Endpoints) || anyEpRBAC(ctrl.GetterEndpoints)
+	// routes.go passes the RBAC service to every controller when RBAC is on, so the
+	// constructor takes it even if no endpoint of this model has role rules.
+	ctrl.NeedsRBAC = g.Config.RBAC != nil && g.Config.RBAC.Enabled
 
 	// import flags — mirror exactly where the handler template emits
 	// sql.ErrNoRows / dtopkg.X / storagepkg.X / db.XParams references.
@@ -1680,15 +1683,6 @@ func (g *Generator) buildControllerContext(ctx *SQLModelContext) *ctrlContext {
 		}
 	}
 	return ctrl
-}
-
-func anyEpRBAC(eps []*CtrlEndpoint) bool {
-	for _, ep := range eps {
-		if ep.RBAC.Enabled {
-			return true
-		}
-	}
-	return false
 }
 
 func afHasUUID(af modules.AutoField) bool {

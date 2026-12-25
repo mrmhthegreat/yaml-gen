@@ -84,6 +84,7 @@ func (h *WebAuthHandler) HandleSignup(c *gin.Context) {
 		return
 	}
 	var profile_imagePath string // the web form has no upload: the column default is used
+	_ = profile_imagePath
 	u, err := store.AuthCreateUser(c.Request.Context(), dbpkg.AuthCreateUserParams{
 		Email:    input.Email,
 		Username: input.Username,

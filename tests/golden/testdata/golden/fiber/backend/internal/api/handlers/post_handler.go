@@ -133,7 +133,7 @@ func (h *PostController) CreatePost(c fiber.Ctx) error {
 // @Success 200 {object} resppkg.PostGetResponse
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router /api/posts/:id [get]
+// @Router /api/posts/{id} [get]
 func (h *PostController) GetPostByID(c fiber.Ctx) error {
 
 	id := utilspkg.Param[int64](c, "id")
@@ -322,7 +322,7 @@ func (h *PostController) ListPosts(c fiber.Ctx) error {
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 403 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router /api/posts/:id [patch]
+// @Router /api/posts/{id} [patch]
 func (h *PostController) UpdatePost(c fiber.Ctx) error {
 
 	id := utilspkg.Param[int64](c, "id")
@@ -388,7 +388,7 @@ func (h *PostController) UpdatePost(c fiber.Ctx) error {
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 403 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router /api/posts/:id [delete]
+// @Router /api/posts/{id} [delete]
 func (h *PostController) DeletePost(c fiber.Ctx) error {
 
 	id := utilspkg.Param[int64](c, "id")
@@ -441,7 +441,7 @@ func (h *PostController) DeletePost(c fiber.Ctx) error {
 // @Param slug path string true "slug"
 // @Success 200 {object} resppkg.GetBySlugResponse
 // @Failure 400 {object} resppkg.ErrorResponse
-// @Router /api/posts/:slug [get]
+// @Router /api/posts/{slug} [get]
 func (h *PostController) GetBySlug(c fiber.Ctx) error {
 
 	slug := utilspkg.Param[string](c, "slug")
@@ -566,7 +566,7 @@ func (h *PostController) GetPublishedPosts(c fiber.Ctx) error {
 // @Param category_id query integer false "category_id"
 // @Success 200 {object} object{data=[]resppkg.GetPostsByAuthorResponse,has_more=bool,page=int,page_size=int}
 // @Failure 400 {object} resppkg.ErrorResponse
-// @Router /api/users/:author_id/posts [get]
+// @Router /api/users/{author_id}/posts [get]
 func (h *PostController) GetPostsByAuthor(c fiber.Ctx) error {
 
 	author_id := utilspkg.Param[string](c, "author_id")
@@ -628,7 +628,7 @@ func (h *PostController) GetPostsByAuthor(c fiber.Ctx) error {
 // @Param page_size query integer false "Page size" default(10)
 // @Success 200 {object} object{data=[]resppkg.GetUserPostsResponse,has_more=bool,page=int,page_size=int}
 // @Failure 400 {object} resppkg.ErrorResponse
-// @Router /api/users/:user_id/posts/:authorid [get]
+// @Router /api/users/{user_id}/posts/{authorid} [get]
 func (h *PostController) GetUserPosts(c fiber.Ctx) error {
 
 	authorid := utilspkg.Param[string](c, "authorid")

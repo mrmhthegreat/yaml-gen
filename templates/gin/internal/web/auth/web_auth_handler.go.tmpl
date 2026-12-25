@@ -124,6 +124,7 @@ func (h *WebAuthHandler) HandleSignup(c *gin.Context) {
 
 {{- range .FileUploadFields }}
         var {{ .Field }}Path string // the web form has no upload: the column default is used
+	_ = {{ .Field }}Path
 {{- end }}
         u, err := store.{{ .AuthCreate.Query }}(c.Request.Context(), dbpkg.{{ .AuthCreate.Query }}Params{
 {{- range .AuthCreate.Assigns }}

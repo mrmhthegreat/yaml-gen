@@ -173,6 +173,7 @@ func (h *AuthController) RegisterUser(w http.ResponseWriter, r *http.Request) {
 	// Handle file uploads
 {{- range $fileUploadFields }}
 	var {{ .Field }}Path string
+	_ = {{ .Field }}Path // unused when the user model has no such column
 	if file, err := utilspkg.FormFile(r, "{{ .FormField }}"); err == nil {
 		// Validate file size
 		if file.Size > {{ default (printf "%d" .MaxSizeMB) "5" }}*1024*1024 {
@@ -209,6 +210,7 @@ func (h *AuthController) RegisterUser(w http.ResponseWriter, r *http.Request) {
 		{{ .Param }}: {{ .Expr }},
 {{- end }}
 	})
+	_ = u // only read when the response carries tokens or profile fields
 	if err != nil {
 		log.Printf("Error creating user: %v", err)
 		errorspkg.SendError(w, http.StatusInternalServerError, "internal_server_error"); return

@@ -55,6 +55,7 @@ func normalizeSeverity(value string) string {
 }
 
 type SecurityContext struct {
+	Packages string
 	Config   *config.Config
 	Project  *modules.Project
 	Scanning *modules.Scanning
@@ -124,9 +125,10 @@ func (g *Generator) buildSecurityContext() *SecurityContext {
 	}
 
 	// Go version from CI config
-	ctx.GoVersion = "1.26"
+	ctx.GoVersion = generatedGoVersion
+	ctx.Packages = g.goPackages()
 	if cfg.CI != nil && cfg.CI.GoVersion != "" {
-		ctx.GoVersion = cfg.CI.GoVersion
+		ctx.GoVersion = atLeastGenerated(cfg.CI.GoVersion)
 	}
 
 	// Image name = last segment of module path, lowercased

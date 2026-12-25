@@ -132,6 +132,7 @@ func (h *AuthController) RegisterUser(w http.ResponseWriter, r *http.Request) {
 	}
 	// Handle file uploads
 	var profile_imagePath string
+	_ = profile_imagePath // unused when the user model has no such column
 	if file, err := utilspkg.FormFile(r, "profile_image"); err == nil {
 		// Validate file size
 		if file.Size > 5*1024*1024 {
@@ -173,6 +174,7 @@ func (h *AuthController) RegisterUser(w http.ResponseWriter, r *http.Request) {
 		Avatar:   authOptString(profile_imagePath),
 		Password: hashedPassword,
 	})
+	_ = u // only read when the response carries tokens or profile fields
 	if err != nil {
 		log.Printf("Error creating user: %v", err)
 		errorspkg.SendError(w, http.StatusInternalServerError, "internal_server_error")

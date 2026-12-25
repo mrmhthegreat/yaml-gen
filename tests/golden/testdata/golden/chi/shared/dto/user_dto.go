@@ -115,6 +115,9 @@ func (r UpdateProfileRequest) Params() db.UpdateProfileParams { return db.Update
 // JSON tags come from sqlc. The handler overwrites server-set fields (ID, OwnerID) after BodyParser.
 type UpdateAvatarRequest db.UpdateAvatarParams
 
+// Validate accepts every value: no field of this request has a `validate:` rule.
+func (r *UpdateAvatarRequest) Validate() error { return nil }
+
 func (r UpdateAvatarRequest) Params() db.UpdateAvatarParams { return db.UpdateAvatarParams(r) }
 
 // AdminUpdateUserRequest is db.AdminUpdateUserParams: sqlc's own struct, so there is no second copy.
