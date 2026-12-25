@@ -805,6 +805,10 @@ func lookupSession(id string) *session {
 		return s
 	}
 	// Fallback: check the sessions dir on disk (server restart case).
+	// Ensure `id` is a single local path component before using it in a path.
+	if id == "" || strings.Contains(id, "/") || strings.Contains(id, "\\") || strings.Contains(id, "..") || !filepath.IsLocal(id) {
+		return nil
+	}
 	candidate := filepath.Join(sessionsDir, id)
 	if fi, err := os.Stat(candidate); err == nil && fi.IsDir() {
 		return &session{ID: id, Dir: candidate, APIKey: ""}
