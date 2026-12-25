@@ -67,7 +67,7 @@ const issues0 = (s) => s.ev("issues.errors.length");
   s.btn("Continue").click(); await sleep(150);
   ok(s.ev("step") === "features" && s.$$(".fe").length >= 8, "features step lists " + s.$$(".fe").length + " toggles");
   s.btn("API only").click(); await sleep(2500);
-  const onKeys = s.ev("featureKeys().filter(k=>cfg[k].enabled).join(',')");
+  const onKeys = s.ev("featureKeys().filter(isOn).join(',')");
   ok(onKeys.split(",").sort().join() === "authentication,rbac,share,swagger", "preset 'API only' enables authentication, rbac and swagger: " + onKeys);
   for (const [name] of s.ev("Object.entries(PRESETS)")) {
     await s.ev(`(async()=>{adopt(await (await api("/api/example")).text()); await applyPreset(${JSON.stringify(name)})})()`);
@@ -227,6 +227,27 @@ const issues0 = (s) => s.ev("issues.errors.length");
   const i = await open();
   i.btn("Paste text").click(); i.d.querySelector("textarea").value = "project: [\n"; i.btn("Use pasted YAML").click(); await sleep(200);
   ok(/Could not read that YAML/.test(i.text()) && i.ev("step") === "start", "invalid YAML shows a clear message and stays on Start");
+
+  // ---- SMALL FILES: every section can be added, not only the ones already there ----
+  const b = await open();
+  b.btn("Blank project").click(); await sleep(1200);
+  ok(b.ev("Object.keys(cfg).join()") === "project,server,database,models" && issues0(b) === 0, "a blank project is small and valid");
+  b.ev("go('features')"); await sleep(100);
+  const want = b.ev("Object.keys(secs).filter(k=>!['project','models'].includes(k)).join()").split(","), got = b.$$('[data-k^="sw-"],[data-k^="set-"]').map((x) => x.dataset.k.replace(/^s(w|et)-/, ""));
+  ok(want.every((k) => got.includes(k)), "every section of the schema is offered; missing: " + want.filter((k) => !got.includes(k)).join());
+  const sw = b.d.querySelector('[data-k="sw-swagger"]'); sw.checked = true; sw.dispatchEvent(new b.w.Event("change")); await sleep(100);
+  ok(b.ev("cfg.swagger.enabled") === true, "switching on an absent feature adds its section");
+  b.ev("openSettings('helpers')"); b.btn("Done").click(); await sleep(50);
+  ok(b.ev("'helpers' in cfg") === false, "opening settings and leaving them empty adds nothing");
+  await b.ev("applyPreset('API only')");
+  ok(issues0(b) === 0, `a preset works on a blank project (${issues0(b)} errors)`);
+  b.ev("adopt(BLANK); go('models')"); await sleep(100);
+  const add = b.d.querySelector('select[aria-label="Add model from template"]'); add.value = "Product"; add.dispatchEvent(new b.w.Event("change")); await sleep(100);
+  b.btn("+ Add field").click(); await sleep(100);
+  ok(b.ev("cfg.models[1].controller.base_path") === "/api/products" && b.ev("cfg.models[1].dtos.every(d=>d.fields.includes('NewField')&&!d.fields.includes('ID'))"), "a new model gets a REST API, and its request types follow the field table");
+  await sleep(500); await b.ev("validate()"); ok(issues0(b) === 0, `that model is valid (${issues0(b)} errors)`);
+  const gen = await b.ev(`(async()=>{adopt(BLANK); const r=await api("/api/generate",{method:"POST",body:JSON.stringify({yaml:dump()})}); return (await r.json()).session_id||""})()`);
+  ok(!!gen, "the blank project generates");
   console.log(fails ? `\nFAILED ${fails}` : "\nALL WIZARD CHECKS PASSED");
   process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

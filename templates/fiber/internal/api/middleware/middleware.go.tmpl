@@ -59,12 +59,8 @@ import (
 {{- if or $webAuthMW.Enabled $session.Enabled }}
         "github.com/gofiber/fiber/v3/middleware/encryptcookie"
 {{- end }}
-{{- if $mw.RateLimit.Enabled }}
         "github.com/gofiber/fiber/v3/middleware/limiter"
-{{- end }}
-{{- if or $webAuthMW.Enabled $session.Enabled }}
         "github.com/gofiber/fiber/v3/middleware/session"
-{{- end }}
 {{- if and $i18n $i18n.Enabled }}
         i18npkg "{{ $cfg.Project.Module }}/pkg/i18n"
 {{- end }}

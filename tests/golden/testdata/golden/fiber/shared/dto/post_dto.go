@@ -127,6 +127,9 @@ func (r UpdateContentRequest) Params() db.UpdateContentParams { return db.Update
 // JSON tags come from sqlc. The handler overwrites server-set fields (ID, OwnerID) after BodyParser.
 type UpdateFeaturedImageRequest db.UpdateFeaturedImageParams
 
+// Validate accepts every value: no field of this request has a `validate:` rule.
+func (r *UpdateFeaturedImageRequest) Validate() error { return nil }
+
 func (r UpdateFeaturedImageRequest) Params() db.UpdateFeaturedImageParams {
 	return db.UpdateFeaturedImageParams(r)
 }

@@ -39,7 +39,7 @@ bin/yaml-gen --config m.yaml --generate           # writes ./generated
 Requires **Go 1.26+**. Install [`sqlc`](https://docs.sqlc.dev/en/stable/overview/install.html) to get the
 database layer generated in the same run (otherwise use `--post-gen=false`).
 
-Prefer a UI? `go run ./cmd/server --port 8080` opens **yaml-gen Studio**: guided forms, live validation, file preview and zip download.
+Prefer a UI? `bin/yaml-gen studio` opens **yaml-gen Studio**: guided forms, live validation, file preview and zip download.
 
 ## What you get
 

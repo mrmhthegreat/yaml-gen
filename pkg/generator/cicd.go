@@ -2,17 +2,68 @@ package generator
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/mrmhthegreat/yaml-gen/pkg/config"
 	"github.com/mrmhthegreat/yaml-gen/pkg/modules"
 )
 
+// generatedGoVersion is the `go` line of every generated go.mod and go.work. CI and
+// Docker must use at least this version: setup-go and the golang images do not
+// download a newer toolchain, so an older one fails before compiling anything.
+const generatedGoVersion = "1.26.10"
+
+// atLeastGenerated returns v, or generatedGoVersion when v is empty or older.
+func atLeastGenerated(v string) string {
+	parse := func(s string) (n [3]int) {
+		for i, part := range strings.SplitN(s, ".", 3) {
+			n[i], _ = strconv.Atoi(part)
+		}
+		return n
+	}
+	have, need := parse(v), parse(generatedGoVersion)
+	for i := range need {
+		if have[i] != need[i] {
+			if have[i] > need[i] {
+				return v
+			}
+			return generatedGoVersion
+		}
+	}
+	return v
+}
+
+// goPackages is the package pattern for every generated module. The project root
+// holds only go.work, so a plain ./... there matches nothing and fails.
+func (g *Generator) goPackages() string {
+	pkgs := "./" + or2(g.Config.Project.Dir, ".") + "/..."
+	if p := g.resolvePaths(); p.SharedEnabled && p.SharedModule != "" {
+		pkgs += " ./" + p.SharedDir + "/..."
+	}
+	return pkgs
+}
+
+// ciStep reports whether ci.steps.<name> is on. A step the YAML does not mention
+// is on; only an explicit `false` turns it off.
+func (g *Generator) ciStep(name string) bool {
+	ci, _ := g.Config.Raw["ci"].(map[string]interface{})
+	steps, _ := ci["steps"].(map[string]interface{})
+	on, set := steps[name].(bool)
+	return !set || on
+}
+
 type CICDContext struct {
-	Config   *config.Config
-	Project  *modules.Project
-	Paths    PathsInfo
-	CI       *modules.CI
-	Security *modules.Security
+	Packages  string
+	SharedDir string // "" when there is no separate shared module
+	Compose   bool
+	SwagOn    bool
+	SwagDirs  string
+	Config    *config.Config
+	Project   *modules.Project
+	Paths     PathsInfo
+	CI        *modules.CI
+	Security  *modules.Security
 
 	GoVersion string
 	ImageName string
@@ -41,7 +92,7 @@ func (g *Generator) buildCICDContext() *CICDContext {
 		Config:          cfg,
 		Project:         &cfg.Project,
 		Paths:           g.resolvePaths(),
-		GoVersion:       "1.22",
+		GoVersion:       generatedGoVersion,
 		ImageName:       lastSegment(cfg.Project.Module),
 		Port:            "3000",
 		StepLint:        true,
@@ -50,12 +101,20 @@ func (g *Generator) buildCICDContext() *CICDContext {
 		CoverageMinimum: 70,
 	}
 
+	ctx.Packages = g.goPackages()
+	if ctx.Paths.SharedEnabled && ctx.Paths.SharedModule != "" {
+		ctx.SharedDir = ctx.Paths.SharedDir
+	}
+	ctx.Compose = cfg.Deployment != nil && cfg.Deployment.LoadBalancer != nil && cfg.Deployment.LoadBalancer.Type != "" // same rule as GenerateDeployment
+	ctx.SwagOn = cfg.Swagger != nil && cfg.Swagger.Enabled
+	ctx.SwagDirs = strings.ReplaceAll(g.swagDirs(), ",", " ")
+
 	if cfg.CI != nil {
 		ctx.CI = cfg.CI
-		ctx.GoVersion = or2(cfg.CI.GoVersion, "1.22")
-		ctx.StepLint = !cfg.CI.Steps.Lint || cfg.CI.Steps.Lint
-		ctx.StepTest = !cfg.CI.Steps.Test || cfg.CI.Steps.Test
-		ctx.StepBuild = !cfg.CI.Steps.Build || cfg.CI.Steps.Build
+		ctx.GoVersion = atLeastGenerated(cfg.CI.GoVersion)
+		ctx.StepLint = g.ciStep("lint")
+		ctx.StepTest = g.ciStep("test")
+		ctx.StepBuild = g.ciStep("build")
 		ctx.StepDocker = cfg.CI.Steps.Docker
 	}
 
@@ -129,6 +188,12 @@ func (g *Generator) GenerateCICD() error {
 	// Makefile — always generated
 	if err := g.RenderTo("deploy/cicd/Makefile", "Makefile", ctx); err != nil {
 		return err
+	}
+
+	if ctx.SwagOn {
+		if err := g.writeOnce(or2(cfg.Project.Dir, ".")+"/.swaggo", swagOverrides); err != nil {
+			return err
+		}
 	}
 
 	// pre-commit — when dev.tools.precommit is true

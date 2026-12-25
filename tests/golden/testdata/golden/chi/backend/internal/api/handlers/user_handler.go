@@ -139,7 +139,7 @@ func (h *UserController) CreateUser(w http.ResponseWriter, r *http.Request) {
 // @Success 200 {object} resppkg.UserGetResponse
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router /api/users/:id [get]
+// @Router /api/users/{id} [get]
 func (h *UserController) GetUserByID(w http.ResponseWriter, r *http.Request) {
 
 	id := utilspkg.Param[string](r, "id")
@@ -324,7 +324,7 @@ func (h *UserController) ListUsers(w http.ResponseWriter, r *http.Request) {
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 403 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router /api/users/:id [patch]
+// @Router /api/users/{id} [patch]
 func (h *UserController) UpdateUser(w http.ResponseWriter, r *http.Request) {
 
 	id := utilspkg.Param[string](r, "id")
@@ -398,7 +398,7 @@ func (h *UserController) UpdateUser(w http.ResponseWriter, r *http.Request) {
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 403 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router /api/users/:id [delete]
+// @Router /api/users/{id} [delete]
 func (h *UserController) DeleteUser(w http.ResponseWriter, r *http.Request) {
 
 	id := utilspkg.Param[string](r, "id")
@@ -531,7 +531,7 @@ func (h *UserController) BatchDeleteUser(w http.ResponseWriter, r *http.Request)
 // @Param email path string true "email"
 // @Success 200 {object} resppkg.GetByEmailResponse
 // @Failure 400 {object} resppkg.ErrorResponse
-// @Router /api/users/by-email/:email [get]
+// @Router /api/users/by-email/{email} [get]
 func (h *UserController) GetByEmail(w http.ResponseWriter, r *http.Request) {
 
 	email := utilspkg.Param[string](r, "email")
@@ -589,7 +589,7 @@ func (h *UserController) GetByEmail(w http.ResponseWriter, r *http.Request) {
 // @Param username path string true "username"
 // @Success 200 {object} resppkg.GetByUsernameResponse
 // @Failure 400 {object} resppkg.ErrorResponse
-// @Router /api/users/by-username/:username [get]
+// @Router /api/users/by-username/{username} [get]
 func (h *UserController) GetByUsername(w http.ResponseWriter, r *http.Request) {
 
 	username := utilspkg.Param[string](r, "username")

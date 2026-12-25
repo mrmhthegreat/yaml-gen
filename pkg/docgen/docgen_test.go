@@ -59,7 +59,7 @@ func TestCLIFlagsAreDocumented(t *testing.T) {
 	// matches flag.Bool("x", …) and flag.BoolVar(&v, "x", …)
 	flagRe := regexp.MustCompile(`flag\.(?:String|Bool|Int|Duration)(?:Var)?\((?:&\w+,\s*)?"([a-z-]+)"`)
 	cli := read(t, "../../docs/content/cli.md")
-	for _, src := range []string{"../../cmd/generator/main.go", "../../cmd/server/main.go"} {
+	for _, src := range []string{"../../cmd/generator/main.go", "../studio/studio.go"} {
 		found := flagRe.FindAllStringSubmatch(read(t, src), -1)
 		if len(found) < 4 {
 			t.Fatalf("flag parser found only %d flags in %s — update the regexp in this test", len(found), src)

@@ -107,6 +107,73 @@ func init() {
 	_ = cronpkg.Register
 }
 
+// @title My API
+// @version 1.0.0
+// @description Professional Go Fiber API
+// @contact.name API Support
+// @contact.email support@example.com
+// @license.name MIT
+// @license.url https://opensource.org/licenses/MIT
+// @host localhost:3000
+// @BasePath /
+// @schemes http https
+// @securityDefinitions.apikey Admin_tokenAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey Api_authAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey Api_keyAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey Api_key_rate_limitAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey Api_versionAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey AuthAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey Flexible_jwtAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey FullAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey Ip_rate_limitAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey Mobile_headersAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey Multi_factorAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey Partner_keyAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey Post_ownerAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey Secure_apiAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey Secure_endpointAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey User_authAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey User_rate_limitAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey Web_authAuth
+// @in header
+// @name Authorization
+// @securityDefinitions.apikey Web_sessionAuth
+// @in header
+// @name Authorization
 func main() {
 	// Template engine: gin.LoadHTMLGlob (uses Go's html/template under the hood).
 	// When template_engine.reload=true, use multitemplate (re-parse on each request).

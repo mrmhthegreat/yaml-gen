@@ -123,6 +123,7 @@ func (h *WebAuthHandler) HandleSignup(c fiber.Ctx) error {
 
 {{- range .FileUploadFields }}
         var {{ .Field }}Path string // the web form has no upload: the column default is used
+	_ = {{ .Field }}Path
 {{- end }}
         u, err := store.{{ .AuthCreate.Query }}(c.Context(), dbpkg.{{ .AuthCreate.Query }}Params{
 {{- range .AuthCreate.Assigns }}

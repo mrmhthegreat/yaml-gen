@@ -48,11 +48,11 @@ scan-sca:
 {{- if eq . "govulncheck" }}
 	@echo "==> govulncheck"
 	@go install golang.org/x/vuln/cmd/govulncheck@latest
-	@govulncheck ./...
+	@govulncheck {{ $.Packages }}
 {{- end}}
 {{- if eq . "nancy" }}
 	@echo "==> nancy"
-	@go list -json -deps ./... | docker run --rm -i sonatypecommunity/nancy:latest sleuth
+	@go list -json -deps {{ $.Packages }} | docker run --rm -i sonatypecommunity/nancy:latest sleuth
 {{- end}}
 {{- if eq . "trivy" }}
 	@echo "==> trivy fs"
@@ -74,7 +74,7 @@ scan-sast:
 {{- if eq . "gosec" }}
 	@echo "==> gosec"
 	@go install github.com/securego/gosec/v2/cmd/gosec@latest
-	@gosec -no-fail -conf .gosec.json -fmt text ./...
+	@gosec -no-fail -conf .gosec.json -fmt text {{ $.Packages }}
 {{- end}}
 {{- if eq . "semgrep" }}
 	@echo "==> semgrep"
@@ -108,7 +108,7 @@ secrets-baseline:
 
 # -- Container scan --
 scan-container:
-	@docker build -t $(SCAN_IMAGE) .
+	@docker build -f infra/docker/Dockerfile -t $(SCAN_IMAGE) .
 {{- range $container.Tools }}
 {{- if eq . "trivy" }}
 	@trivy image --ignore-unfixed --exit-code 1 --severity {{ $threshold }} $(SCAN_IMAGE)
@@ -143,9 +143,9 @@ scan-iac:
 scan-licenses:
 	@go install github.com/google/go-licenses@latest
 {{- if $lic.Allowed }}
-	@go-licenses check ./... --allowed_licenses={{ join $lic.Allowed "," }}
+	@go-licenses check {{ $.Packages }} --allowed_licenses={{ join $lic.Allowed "," }}
 {{- else}}
-	@go-licenses check ./... --disallowed_types=forbidden,restricted
+	@go-licenses check {{ $.Packages }} --disallowed_types=forbidden,restricted
 {{- end}}
 {{- end}}
 

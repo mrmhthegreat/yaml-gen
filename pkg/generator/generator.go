@@ -67,6 +67,11 @@ func New(cfg *config.Config, templatesDir, outputDir string) (*Generator, error)
 // typically the tree embedded in the binary (yamlgen.Templates()).
 // Templates are addressed by their path relative to the root of fsys.
 func NewFS(cfg *config.Config, templates fs.FS, outputDir string) (*Generator, error) {
+	// routes.go always imports the middleware package, so it must be generated
+	// even when the config has no `middleware:` section.
+	if cfg != nil && cfg.Middleware == nil {
+		cfg.Middleware = &modules.Middleware{}
+	}
 	g := &Generator{
 		Config:       cfg,
 		TemplatesDir: "(embedded)",
@@ -179,6 +184,8 @@ func (g *Generator) makeFuncs() template.FuncMap {
 		"list":          func(ss ...string) []string { return ss },
 		"dict":          dict,
 		"capitalize":    capitalizeWord,
+		"swag_path":     swagPath,
+		"swag_info":     g.swagInfo,
 		"title":         capitalizeWord, // Jinja str.title() stand-in — first letter upper, rest unchanged
 		"or2":           or2,
 		"int":           atoi,          // Jinja's int() cast — used for numeric defaults like max_requests

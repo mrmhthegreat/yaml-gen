@@ -5,5 +5,7 @@ go 1.26.10
 
 use (
 	./{{ $cfg.Project.Dir }}
-	./{{ $cfg.Share.Dir }}
+{{- if and $cfg.Share $cfg.Share.Enabled $cfg.Share.Module }}
+	./{{ or $cfg.Share.Dir "shared" }}
+{{- end }}
 )

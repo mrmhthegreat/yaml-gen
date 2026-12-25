@@ -65,14 +65,14 @@ func (g *Generator) buildDeploymentContext() *DeploymentContext {
 		Project:       &cfg.Project,
 		Paths:         g.resolvePaths(),
 		Deployment:    dep,
-		GoVersion:     "1.23",
+		GoVersion:     generatedGoVersion,
 		AlpineVersion: "3.19",
-		MainPackage:   "./cmd/server",
+		MainPackage:   "./" + or2(cfg.Project.Dir, ".") + "/cmd/server",
 		ConfigFile:    "config.yaml",
 		Port:          3000,
 		Host:          "localhost",
 		DBName:        "appdb",
-		CopyDirs:      []string{},
+		CopyDirs:      []string{"html", "permissions.yaml"},
 		HealthPath:    "/health",
 		MetricsPort:   9090,
 	}
@@ -119,7 +119,9 @@ func (g *Generator) buildDeploymentContext() *DeploymentContext {
 	}
 
 	// Health
-	ctx.HealthEnabled = true // always on by default
+	// The health route only exists with observability on; probing a missing route
+	// would mark a working container unhealthy forever.
+	ctx.HealthEnabled = cfg.Observability != nil && cfg.Observability.Enabled
 	// HealthCheckPath not in Server struct — use default "/health"
 
 	// Metrics

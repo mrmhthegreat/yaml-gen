@@ -28,6 +28,10 @@ func (r *{{ $q.DTO }}) Validate() error {
 {{- end }}
 	return errs.OrNil()
 }
+{{- else }}
+
+// Validate accepts every value: no field of this request has a `validate:` rule.
+func (r *{{ $q.DTO }}) Validate() error { return nil }
 {{- end }}
 
 func (r {{ $q.DTO }}) Params() db.{{ $q.Name }}Params { return db.{{ $q.Name }}Params(r) }

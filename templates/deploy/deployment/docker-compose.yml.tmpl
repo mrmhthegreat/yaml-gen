@@ -1,7 +1,9 @@
 {{- $c := . -}}
 services:
   app:
-    build: .
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile
 {{- if or (and .LBEnabled (eq .LBType "nginx")) (and .LBEnabled (eq .LBType "traefik")) }}
     expose:
       - "{{ .Port }}"
@@ -33,9 +35,9 @@ services:
       - "443:443"
 {{- end }}
     volumes:
-      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
 {{- if .SSL }}
-      - ./deploy/ssl:/etc/nginx/ssl:ro
+      - ../deploy/ssl:/etc/nginx/ssl:ro
 {{- end }}
     depends_on:
       - app
@@ -51,8 +53,8 @@ services:
       - "443:443"
 {{- end }}
     volumes:
-      - ./deploy/traefik.yaml:/etc/traefik/traefik.yaml:ro
-      - ./deploy/traefik-dynamic.yaml:/etc/traefik/dynamic.yaml:ro
+      - ../deploy/traefik.yaml:/etc/traefik/traefik.yaml:ro
+      - ../deploy/traefik-dynamic.yaml:/etc/traefik/dynamic.yaml:ro
 {{- if .SSL }}
       - traefik_letsencrypt:/letsencrypt
 {{- end }}

@@ -26,9 +26,22 @@ import (
 	"github.com/mrmhthegreat/yaml-gen/pkg/errors"
 	"github.com/mrmhthegreat/yaml-gen/pkg/generator"
 	"github.com/mrmhthegreat/yaml-gen/pkg/postgen"
+	"github.com/mrmhthegreat/yaml-gen/pkg/studio"
 )
 
 func main() {
+	// `yaml-gen studio [flags]` opens the web UI. It generates by running this
+	// same binary, so one file is all you need.
+	if len(os.Args) > 1 && os.Args[1] == "studio" {
+		self, err := os.Executable()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "❌ cannot find my own path: %v\n", err)
+			os.Exit(2)
+		}
+		studio.Main(os.Args[2:], self)
+		return
+	}
+
 	var (
 		configPath     string
 		moduleFilter   string
@@ -72,6 +85,7 @@ func main() {
 
 Usage:
   yaml-gen --config path/to/m.yaml [flags]
+  yaml-gen studio [--port 8080]            open the web UI
 
 Flags:`)
 		flag.PrintDefaults()
@@ -126,6 +140,15 @@ Examples:
 	}
 
 	items := cfg.ValidationErrors.Items()
+
+	// Whether we may generate is decided on EVERY finding. --module only filters
+	// what is printed: an error it hides must still stop generation.
+	blocking := 0
+	for _, e := range items {
+		if e.IsHard() || strict {
+			blocking++
+		}
+	}
 	if moduleFilter != "" {
 		filtered := make([]errors.ValidationError, 0, len(items))
 		for _, e := range items {
@@ -168,7 +191,7 @@ Examples:
 	}
 
 	// ── code generation ──
-	if generate && hardCount == 0 {
+	if generate && blocking == 0 {
 		// Filter flags: when any of --dto-only / --response-only / etc. is
 		// set, run only the per-model emission for that one layer. When
 		// none are set, run the full GenerateAll() pipeline (every
@@ -231,8 +254,9 @@ Examples:
 				os.Exit(2)
 			}
 		}
-	} else if generate && hardCount > 0 {
-		fmt.Fprintf(os.Stderr, "❌ skipping generation — fix %d hard error(s) first (use --strict to also count warnings)\n", hardCount)
+	} else if generate {
+		fmt.Fprintf(os.Stderr, "❌ skipping generation — fix %d problem(s) first (run without --module to see all of them)\n", blocking)
+		os.Exit(1)
 	}
 
 	if moduleFilter != "" {

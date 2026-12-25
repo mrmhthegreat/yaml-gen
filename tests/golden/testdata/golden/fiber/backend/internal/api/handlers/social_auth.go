@@ -72,6 +72,7 @@ func (h *SocialAuthHandler) GoogleLogin(c fiber.Ctx) error {
 
 	// Try to find existing user by Google ID
 	user, err := h.Store.AuthGetUserByGoogleID(ctx, &googleUser.ID)
+	_ = user // only read when tokens are issued
 	if err != nil {
 		// User doesn't exist - create new user
 		user, err = h.Store.AuthCreateGoogleUser(ctx, dbpkg.AuthCreateGoogleUserParams{
@@ -174,6 +175,7 @@ func (h *SocialAuthHandler) GoogleCallbackWeb(c fiber.Ctx) error {
 
 	// Find or create user
 	user, err := h.Store.AuthGetUserByGoogleID(ctx, &googleUser.ID)
+	_ = user // only read when tokens are issued
 	if err != nil {
 		user, err = h.Store.AuthCreateGoogleUser(ctx, dbpkg.AuthCreateGoogleUserParams{
 			GoogleID: &googleUser.ID,
@@ -247,6 +249,7 @@ func (h *SocialAuthHandler) FacebookLogin(c fiber.Ctx) error {
 
 	// Try to find existing user
 	user, err := h.Store.AuthGetUserByFacebookID(ctx, &facebookUser.ID)
+	_ = user // only read when tokens are issued
 	if err != nil {
 		// Create new user
 		user, err = h.Store.AuthCreateFacebookUser(ctx, dbpkg.AuthCreateFacebookUserParams{
@@ -335,6 +338,7 @@ func (h *SocialAuthHandler) FacebookCallbackWeb(c fiber.Ctx) error {
 
 	// Find or create user
 	user, err := h.Store.AuthGetUserByFacebookID(ctx, &facebookUser.ID)
+	_ = user // only read when tokens are issued
 	if err != nil {
 		user, err = h.Store.AuthCreateFacebookUser(ctx, dbpkg.AuthCreateFacebookUserParams{
 			FacebookID: &facebookUser.ID,

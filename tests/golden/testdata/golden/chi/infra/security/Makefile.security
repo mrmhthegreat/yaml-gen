@@ -19,9 +19,9 @@ scan-all:
 scan-sca:
 	@echo "==> govulncheck"
 	@go install golang.org/x/vuln/cmd/govulncheck@latest
-	@govulncheck ./...
+	@govulncheck ./backend/... ./shared/...
 	@echo "==> nancy"
-	@go list -json -deps ./... | docker run --rm -i sonatypecommunity/nancy:latest sleuth
+	@go list -json -deps ./backend/... ./shared/... | docker run --rm -i sonatypecommunity/nancy:latest sleuth
 	@echo "==> trivy fs"
 	@trivy fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 .
 	@echo "==> snyk (requires SNYK_TOKEN)"
@@ -32,7 +32,7 @@ scan-sca:
 scan-sast:
 	@echo "==> gosec"
 	@go install github.com/securego/gosec/v2/cmd/gosec@latest
-	@gosec -no-fail -conf .gosec.json -fmt text ./...
+	@gosec -no-fail -conf .gosec.json -fmt text ./backend/... ./shared/...
 	@echo "==> semgrep"
 	@docker run --rm -v $(CURDIR):/src -w /src semgrep/semgrep semgrep scan --config .semgrep.yml --config p/golang --error --metrics=off
 	@true
@@ -50,7 +50,7 @@ secrets-baseline:
 
 # -- Container scan --
 scan-container:
-	@docker build -t $(SCAN_IMAGE) .
+	@docker build -f infra/docker/Dockerfile -t $(SCAN_IMAGE) .
 	@trivy image --ignore-unfixed --exit-code 1 --severity HIGH,CRITICAL $(SCAN_IMAGE)
 	@grype $(SCAN_IMAGE) --fail-on HIGH,CRITICAL
 
@@ -64,7 +64,7 @@ scan-iac:
 # -- License check --
 scan-licenses:
 	@go install github.com/google/go-licenses@latest
-	@go-licenses check ./... --allowed_licenses=MIT,Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC
+	@go-licenses check ./backend/... ./shared/... --allowed_licenses=MIT,Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC
 
 # -- SBOM --
 scan-sbom:

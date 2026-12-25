@@ -8,9 +8,9 @@ description: Configure and generate from the browser.
 Studio is a local web UI for people who prefer forms to YAML.
 
 ```bash
-go run ./cmd/server --port 8080
-# or, from a release archive:
-./yaml-gen-server --port 8080
+yaml-gen studio --port 8080
+# or, from a source checkout:
+go run ./cmd/generator studio --port 8080
 ```
 
 Open <http://localhost:8080>.
@@ -24,7 +24,7 @@ you are working on, and highlights the lines you just changed.
 |---|---|
 | **1. Start** | Start from the full example or a preset (*API only*, *SaaS starter*, *Realtime app*), open your own `m.yaml` (choose, drop or paste), or resume your saved draft. |
 | **2. Project** | Pick Fiber v3, Gin or Chi, and set the Go module path, service folder and user model. |
-| **3. Features** | Switch features on or off, grouped by area, or apply a preset. A feature whose requirement is off says what it needs, with a **Turn on** link. **Settings** opens every option of a feature; *Always on* covers server, database, middleware, enums and structs. |
+| **3. Features** | Switch features on or off, grouped by area, or apply a preset. A feature whose requirement is off says what it needs, with a **Turn on** link. **Settings** opens every option of a feature. Features your file does not mention are listed too; switching one on adds its section. *Shared settings* covers server, database, middleware, enums and structs. |
 | **4. Models** | Add a model blank or from a template, edit and reorder fields, and turn on admin dashboard pages. **Model options** and a field's **⋯** button open everything else. |
 | **5. Review** | Read the problems and fix most of them with one click, then download the `m.yaml`. |
 | **6. Generate** | Build the project, browse the files as a tree, download a `.zip`, and copy the commands to run it. |
@@ -70,8 +70,7 @@ Good to know:
 - The previous single-page interface is still available at <http://localhost:8080/legacy>.
 
 Studio works from any folder and without internet access: the example, the templates and the page itself are built into
-the binaries. An `m.yaml` in the working directory, or one of its parents, replaces the built-in example.
-Keep `yaml-gen` and `yaml-gen-server` in the same folder, as they come in the release archive.
+the one `yaml-gen` binary. An `m.yaml` in the working directory, or one of its parents, replaces the built-in example.
 
 ## HTTP API
 
@@ -92,8 +91,8 @@ size. To reach it from another machine or from Docker, pass `--host 0.0.0.0` **a
 the internet as-is. By default the `/api/*` endpoints are open. Set the `API_KEY` environment variable to require an `X-API-Key` header on every API request:
 
 ```bash
-API_KEY=change-me ./yaml-gen-server --port 8080
+API_KEY=change-me yaml-gen studio --port 8080
 curl -H "X-API-Key: change-me" http://localhost:8080/api/modules
 ```
 
-All server flags are listed in the [CLI reference](../cli/#studio-server-yaml-gen-server).
+All server flags are listed in the [CLI reference](../cli/#studio-yaml-gen-studio).

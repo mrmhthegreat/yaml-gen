@@ -1173,6 +1173,9 @@ func (g *Generator) buildProjections(ctx *SQLModelContext, eps []*CtrlEndpoint) 
 			ep.RowType = "db.Get" + m.Name + "Row"
 			paramsStruct = "db.Get" + m.Name + "Params"
 		}
+		// Without an owner filter a by-id query has a single argument, and sqlc
+		// (query_parameter_limit: 1) emits no Params struct for it.
+		ep.PlainArg = ctx.OwnSQL == ""
 		ep.SQLCMethod = method
 		ep.SQLCParams = paramsStruct
 		if ep.Response != nil && ep.Response.Enabled && ep.RowType != "" {

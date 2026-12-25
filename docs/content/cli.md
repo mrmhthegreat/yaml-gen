@@ -29,14 +29,17 @@ yaml-gen --config m.yaml --generate --post-gen=false     # no sqlc installed
 yaml-gen --format-only --output generated
 ```
 
-## Web server (`cmd/server`)
+## Studio (`yaml-gen studio`)
+
+Opens the web UI, from the same binary. Every flag below goes after `studio`.
+
 | Flag | Default | Description |
 |---|---|---|
 | `--host` | `127.0.0.1` | Address to listen on. Use `0.0.0.0` to accept other machines (Docker, a VM), and set `API_KEY` with it |
 | `--port` | 8080 | HTTP port |
 | `--templates` | `templates` | Template root |
 | `--sessions` | temp dir | Where generation sessions are stored |
-| `--generator-bin` | `yaml-gen` | Generator binary: looked up next to the server, then on `PATH`, then `go run ./cmd/generator` |
+| `--generator-bin` | `yaml-gen` | Generator binary to run. By default `yaml-gen studio` runs itself |
 | `--verbose` | false | Log requests and spawned commands |
 
 API: `GET /api/example` (bundled `m.yaml`), `GET /api/schema` (every option: type, default, choices, description), `GET /api/modules`, `POST /api/validate`, `POST /api/generate`, `GET /api/session/…`.

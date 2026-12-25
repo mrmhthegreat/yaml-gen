@@ -109,7 +109,7 @@ func init() {
 }
 {{- end}}
 
-func main() {
+{{ swag_info }}func main() {
 {{- if $tmplEnabled }}
         // template_engine.enabled = true → use html/template for server-rendered views.
         engine := html.New("./html/templates", "{{ $cfg.TemplateEngine.Extension }}")

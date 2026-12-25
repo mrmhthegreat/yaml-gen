@@ -122,6 +122,7 @@ func (h *AuthController) RegisterUser(c fiber.Ctx) error {
 	}
 	// Handle file uploads
 	var profile_imagePath string
+	_ = profile_imagePath // unused when the user model has no such column
 	if file, err := c.FormFile("profile_image"); err == nil {
 		// Validate file size
 		if file.Size > 5*1024*1024 {
@@ -160,6 +161,7 @@ func (h *AuthController) RegisterUser(c fiber.Ctx) error {
 		Avatar:   authOptString(profile_imagePath),
 		Password: hashedPassword,
 	})
+	_ = u // only read when the response carries tokens or profile fields
 	if err != nil {
 		log.Printf("Error creating user: %v", err)
 		return errorspkg.SendError(c, fiber.StatusInternalServerError, "internal_server_error")

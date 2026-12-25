@@ -42,7 +42,7 @@ func (c *CI) Validate(_ *Config) []ValidationError {
 			Module:   "ci",
 			Path:     "ci.go_version",
 			Code:     "ci.go_version_defaulted",
-			Message:  "ci.go_version is empty — defaulting to 1.22.",
+			Message:  "ci.go_version is empty — defaulting to the Go version of the generated go.mod.",
 		})
 	}
 	return out

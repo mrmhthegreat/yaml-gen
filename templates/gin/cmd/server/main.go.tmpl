@@ -149,7 +149,7 @@ func init() {
 }
 {{- end}}
 
-func main() {
+{{ swag_info }}func main() {
 {{- if not $tmplEnabled}}
         if viper.GetString("GIN_MODE") == "" {
                 gin.SetMode(gin.DebugMode)

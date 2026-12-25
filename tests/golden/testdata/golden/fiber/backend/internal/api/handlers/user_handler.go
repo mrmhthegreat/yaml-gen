@@ -130,7 +130,7 @@ func (h *UserController) CreateUser(c fiber.Ctx) error {
 // @Success 200 {object} resppkg.UserGetResponse
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router /api/users/:id [get]
+// @Router /api/users/{id} [get]
 func (h *UserController) GetUserByID(c fiber.Ctx) error {
 
 	id := utilspkg.Param[string](c, "id")
@@ -305,7 +305,7 @@ func (h *UserController) ListUsers(c fiber.Ctx) error {
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 403 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router /api/users/:id [patch]
+// @Router /api/users/{id} [patch]
 func (h *UserController) UpdateUser(c fiber.Ctx) error {
 
 	id := utilspkg.Param[string](c, "id")
@@ -371,7 +371,7 @@ func (h *UserController) UpdateUser(c fiber.Ctx) error {
 // @Failure 400 {object} resppkg.ErrorResponse
 // @Failure 403 {object} resppkg.ErrorResponse
 // @Failure 404 {object} resppkg.ErrorResponse
-// @Router /api/users/:id [delete]
+// @Router /api/users/{id} [delete]
 func (h *UserController) DeleteUser(c fiber.Ctx) error {
 
 	id := utilspkg.Param[string](c, "id")
@@ -491,7 +491,7 @@ func (h *UserController) BatchDeleteUser(c fiber.Ctx) error {
 // @Param email path string true "email"
 // @Success 200 {object} resppkg.GetByEmailResponse
 // @Failure 400 {object} resppkg.ErrorResponse
-// @Router /api/users/by-email/:email [get]
+// @Router /api/users/by-email/{email} [get]
 func (h *UserController) GetByEmail(c fiber.Ctx) error {
 
 	email := utilspkg.Param[string](c, "email")
@@ -543,7 +543,7 @@ func (h *UserController) GetByEmail(c fiber.Ctx) error {
 // @Param username path string true "username"
 // @Success 200 {object} resppkg.GetByUsernameResponse
 // @Failure 400 {object} resppkg.ErrorResponse
-// @Router /api/users/by-username/:username [get]
+// @Router /api/users/by-username/{username} [get]
 func (h *UserController) GetByUsername(c fiber.Ctx) error {
 
 	username := utilspkg.Param[string](c, "username")

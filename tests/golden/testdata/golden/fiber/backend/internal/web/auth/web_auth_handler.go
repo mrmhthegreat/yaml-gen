@@ -77,6 +77,7 @@ func (h *WebAuthHandler) HandleSignup(c fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{})
 	}
 	var profile_imagePath string // the web form has no upload: the column default is used
+	_ = profile_imagePath
 	u, err := store.AuthCreateUser(c.Context(), dbpkg.AuthCreateUserParams{
 		Email:    input.Email,
 		Username: input.Username,
