@@ -682,6 +682,10 @@ func sessionHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := parts[0]
+	if !isSafeSessionID(id) {
+		http.Error(w, "invalid session id", http.StatusBadRequest)
+		return
+	}
 	action := parts[1]
 	s := lookupSession(id)
 	if s == nil {
@@ -813,6 +817,9 @@ func lookupSession(id string) *session {
 	if s, ok := sessions[id]; ok {
 		return s
 	}
+	if !isSafeSessionID(id) {
+		return nil
+	}
 	// Fallback: check the sessions dir on disk (server restart case).
 	candidate := filepath.Join(sessionsDir, id)
 	if fi, err := os.Stat(candidate); err == nil && fi.IsDir() {
@@ -822,6 +829,16 @@ func lookupSession(id string) *session {
 }
 
 // ─── Misc helpers ────────────────────────────────────────────────────────────
+
+func isSafeSessionID(id string) bool {
+	if id == "" {
+		return false
+	}
+	if strings.Contains(id, "/") || strings.Contains(id, "\\") || strings.Contains(id, "..") {
+		return false
+	}
+	return filepath.IsLocal(id)
+}
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
